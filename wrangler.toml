@@ -1,0 +1,40 @@
+name = "stellapura-edge"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+USE_REAL_INTEGRATIONS = "false"
+APP_ENV = "development"
+# Comma-separated allowlist — only these emails can request an admin OTP.
+ADMIN_EMAILS = "alexneborachkoupwork@gmail.com"
+GCP_PROJECT_ID = "rare-scout-457011-m7"
+WORKER_BASE_URL = "https://stellapura-edge.alexneborachkoupwork.workers.dev"
+GCP_PROJECT_NUMBER = "1030604442535"
+GCP_WORKLOAD_POOL_ID = "stellapura-edge-pool"
+GCP_WORKLOAD_PROVIDER_ID = "stellapura-edge-provider"
+GCP_SERVICE_ACCOUNT_EMAIL = "stellapura-edge-worker@rare-scout-457011-m7.iam.gserviceaccount.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "stellapura"
+database_id = "75293d16-3833-4103-bfc2-ce0e40633821"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "99bdb049985540e3a4a3f23e66f79df1"
+
+# R2 needs one-time enablement in the dashboard (Account Home -> R2 -> accept terms).
+# Once enabled, run `wrangler r2 bucket create stellapura-files` and uncomment below.
+# [[r2_buckets]]
+# binding = "FILES"
+# bucket_name = "stellapura-files"
+
+[[durable_objects.bindings]]
+name = "LOG_ROOM"
+class_name = "LogRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LogRoom"]

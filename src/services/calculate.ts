@@ -1,0 +1,93 @@
+import { getCRMSourceClient } from "../integrations";
+import { listActiveAgents } from "../db/agents";
+import { getPayroll, transitionPayrollStatus } from "../db/payrolls";
+import { insertPaymentsForPayroll, listPaymentsForPayroll } from "../db/payments";
+import { runEngine } from "../engine/registry";
+import type { EngineInput } from "../engine/types";
+import { logEvent } from "./events";
+import { broadcastLiveLog } from "./log-room";
+import { recordPayrollRun, recordAgentCommissions } from "./analytics";
+
+export async function calculatePayroll(env: Env, payrollId: number, engineVersion = "v1"): Promise<void> {
+  const payroll = await getPayroll(env, payrollId);
+  if (!payroll) throw new Error(`Payroll ${payrollId} not found`);
+  if (!payroll.start_date || !payroll.end_date) {
+    throw new Error(`Payroll ${payrollId} is missing a start/end date`);
+  }
+
+  await transitionPayrollStatus(env, payrollId, "processing");
+  await logEvent(env, { source: "payroll", level: "info", message: `Payroll ${payrollId} calculation started`, meta: { payrollId } });
+  await broadcastLiveLog(env, payrollId, { level: "info", message: "Calculation started" });
+
+  try {
+    await broadcastLiveLog(env, payrollId, { level: "info", message: "Extracting sales data from CRM source..." });
+    const crmClient = getCRMSourceClient(env);
+    const sales = await crmClient.extractSales(new Date(payroll.start_date), new Date(payroll.end_date));
+    await broadcastLiveLog(env, payrollId, { level: "info", message: `Extracted ${sales.length} sale records` });
+
+    await broadcastLiveLog(env, payrollId, { level: "info", message: "Loading agent roster..." });
+    const agents = await listActiveAgents(env);
+    const agentRoster = agents.map((a) => ({
+      externalAgentId: a.external_agent_id,
+      role: a.role,
+      holdbackPriorCents: a.holdback_cents,
+    }));
+    await broadcastLiveLog(env, payrollId, { level: "info", message: `Loaded ${agentRoster.length} active agents` });
+
+    const input: EngineInput = {
+      runId: `payroll-${payrollId}-${Date.now()}`,
+      payrollPeriod: { start: payroll.start_date, end: payroll.end_date },
+      sales,
+      agentRoster,
+      engineVersion,
+    };
+
+    await broadcastLiveLog(env, payrollId, { level: "info", message: `Running commission engine ${engineVersion}...` });
+    const output = await runEngine(engineVersion, input);
+
+    for (const warning of output.warnings) {
+      await broadcastLiveLog(env, payrollId, { level: "warning", message: warning });
+    }
+
+    await insertPaymentsForPayroll(env, payrollId, output.agentCommissions);
+    await transitionPayrollStatus(env, payrollId, "calculated", {
+      totalCents: output.summary.totalPayableCents,
+      engineVersion,
+    });
+
+    const summaryMessage = `Calculated: ${output.summary.agentCount} agents, $${(output.summary.totalPayableCents / 100).toFixed(2)} total`;
+    await logEvent(env, {
+      source: "payroll",
+      level: "success",
+      message: `Payroll ${payrollId} ${summaryMessage}`,
+      meta: { payrollId, summary: output.summary, warnings: output.warnings },
+    });
+    await broadcastLiveLog(env, payrollId, { level: "success", message: summaryMessage, action: "finished" });
+
+    await recordPayrollRun(
+      env,
+      { id: payrollId, status: "calculated", total_cents: output.summary.totalPayableCents, engine_version: engineVersion },
+      output.summary.agentCount
+    );
+    // Read back the just-inserted rows rather than mapping engine output directly —
+    // insertPaymentsForPayroll already resolved external agent ids to internal D1 ids,
+    // and that's the id BigQuery needs to join against, not the external one.
+    const insertedPayments = await listPaymentsForPayroll(env, payrollId);
+    await recordAgentCommissions(
+      env,
+      payrollId,
+      insertedPayments.map((p) => ({
+        agent_id: p.agent_id,
+        amount_cents: p.amount_cents,
+        holdback_new_cents: p.holdback_new_cents,
+        status: p.status,
+      }))
+    );
+  } catch (err) {
+    await transitionPayrollStatus(env, payrollId, "initiated", { failure: true });
+    const message = `Calculation failed: ${(err as Error).message}`;
+    await logEvent(env, { source: "payroll", level: "error", message: `Payroll ${payrollId} ${message}`, meta: { payrollId } });
+    await broadcastLiveLog(env, payrollId, { level: "error", message, action: "finished" });
+    throw err;
+  }
+}

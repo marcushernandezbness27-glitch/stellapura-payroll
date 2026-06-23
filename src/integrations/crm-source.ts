@@ -1,0 +1,62 @@
+// CRM-source integration (stands in for SaraPlus). Swappable behind one interface
+// so wiring the real API later is a binding change, not a rewrite.
+
+export interface SaleRecord {
+  externalSaleId: string;
+  externalAgentId: string;
+  amountCents: number;
+  type: "sale" | "cancellation";
+  occurredAt: string; // ISO date
+}
+
+export interface CRMAgentRecord {
+  externalAgentId: string;
+  name: string;
+  email: string;
+  role: "managing_partner" | "senior_associate" | "jr_associate" | "trainee";
+}
+
+export interface CRMSourceClient {
+  extractSales(start: Date, end: Date): Promise<SaleRecord[]>;
+  getAgent(externalAgentId: string): Promise<CRMAgentRecord | null>;
+}
+
+// Deterministic PRNG so demo runs are repeatable across requests, not just random noise.
+function seededRandom(seed: string): number {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) {
+    h = (Math.imul(31, h) + seed.charCodeAt(i)) | 0;
+  }
+  return ((h >>> 0) % 1000) / 1000;
+}
+
+const STUB_AGENTS: CRMAgentRecord[] = [
+  { externalAgentId: "10001", name: "Juan Martinez", email: "juan.martinez@example.com", role: "senior_associate" },
+  { externalAgentId: "10002", name: "Rosa Lopez", email: "rosa.lopez@example.com", role: "jr_associate" },
+  { externalAgentId: "10003", name: "Tien Nguyen", email: "tien.nguyen@example.com", role: "managing_partner" },
+  { externalAgentId: "10004", name: "Amara Okafor", email: "amara.okafor@example.com", role: "trainee" },
+];
+
+export class StubCRMSourceClient implements CRMSourceClient {
+  async extractSales(start: Date, end: Date): Promise<SaleRecord[]> {
+    const records: SaleRecord[] = [];
+    for (const agent of STUB_AGENTS) {
+      const count = 3 + Math.floor(seededRandom(agent.externalAgentId + start.toISOString()) * 5);
+      for (let i = 0; i < count; i++) {
+        const isCancellation = seededRandom(`${agent.externalAgentId}-${i}`) < 0.08;
+        records.push({
+          externalSaleId: `${agent.externalAgentId}-${start.getTime()}-${i}`,
+          externalAgentId: agent.externalAgentId,
+          amountCents: 4000 + Math.floor(seededRandom(`${agent.externalAgentId}-amt-${i}`) * 12000),
+          type: isCancellation ? "cancellation" : "sale",
+          occurredAt: new Date(start.getTime() + i * 86400000).toISOString(),
+        });
+      }
+    }
+    return records;
+  }
+
+  async getAgent(externalAgentId: string): Promise<CRMAgentRecord | null> {
+    return STUB_AGENTS.find((a) => a.externalAgentId === externalAgentId) ?? null;
+  }
+}
