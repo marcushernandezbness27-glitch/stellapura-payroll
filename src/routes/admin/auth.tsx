@@ -29,10 +29,23 @@ auth.post("/login/request-otp", async (c) => {
   const email = String(body.get("email") ?? "").trim();
 
   const eligible = isAllowedAdminEmail(c.env, email);
+
+  if (!eligible) {
+    return c.html(
+      <Layout title="Admin Login" nav={false}>
+        <div class="panel" style="max-width: 360px; margin: 80px auto;">
+          <p style="color:#b3261e">You're not an authorized admin.</p>
+          <a href="/admin/login">Try again</a>
+        </div>
+      </Layout>,
+      403
+    );
+  }
+
   const { devCode, emailLive } = await handleOtpRequest(c.env, email, eligible, "admin", "Your Stellapura admin login code");
 
-  // Only shown when no real email provider is configured — once SENDGRID_API_KEY/
-  // RESEND_API_KEY and SENDER_EMAIL are set, this banner disappears and the code goes out by email instead.
+  // Only shown when no real email provider is configured — once RESEND_API_KEY
+  // and SENDER_EMAIL are set, this banner disappears and the code goes out by email instead.
   const devNotice =
     !emailLive && devCode ? (
       <p style="color:#a05a00">Dev mode (no email provider configured) — your code is <strong>{devCode}</strong></p>
@@ -42,7 +55,7 @@ auth.post("/login/request-otp", async (c) => {
     <Layout title="Admin Login" nav={false}>
       <div class="panel" style="max-width: 360px; margin: 80px auto;">
         <h2>Enter your code</h2>
-        <p>If that email is registered, a code has been sent.</p>
+        <p>A code has been sent to {email}.</p>
         {devNotice}
         <form method="post" action="/admin/login/verify">
           <input type="hidden" name="email" value={email} />
