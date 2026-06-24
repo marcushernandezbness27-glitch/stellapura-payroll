@@ -7,15 +7,19 @@ import { SaraPlusCrmClient } from "./saraplus-client";
 import type { EmailClient } from "./email";
 import { StubEmailClient, ResendEmailClient } from "./email";
 
+// Split into two independent flags rather than one USE_REAL_INTEGRATIONS —
+// ADP is a mature, production-verified port; the SaraPlus SOAP client is a
+// best-effort reconstruction that's never been run against a real response.
+// Flipping one on must not silently activate the other.
 export function getCRMSourceClient(env: Env): CRMSourceClient {
-  if ((env.USE_REAL_INTEGRATIONS as string) === "true") {
+  if ((env.USE_REAL_SARAPLUS as string) === "true") {
     return new SaraPlusCrmClient(env);
   }
   return new StubCRMSourceClient();
 }
 
 export function getPaymentProcessorClient(env: Env): PaymentProcessorClient {
-  if ((env.USE_REAL_INTEGRATIONS as string) === "true") {
+  if ((env.USE_REAL_ADP as string) === "true") {
     return new AdpPaymentProcessorClient(env);
   }
   return new StubPaymentProcessorClient();

@@ -4,7 +4,10 @@ compatibility_date = "2025-06-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-USE_REAL_INTEGRATIONS = "false"
+# Independent flags — ADP is a mature, verified integration; SaraPlus is a
+# best-effort SOAP client that's never been run against a real response.
+USE_REAL_ADP = "false"
+USE_REAL_SARAPLUS = "false"
 APP_ENV = "development"
 # Comma-separated allowlist — only these emails can request an admin OTP.
 ADMIN_EMAILS = "alexneborachkoupwork@gmail.com"
