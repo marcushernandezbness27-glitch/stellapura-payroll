@@ -14,7 +14,7 @@ for, and how to rotate it — not the values themselves.
 | `SARAPLUS_ACCESS_KEY` | SaraPlus SOAP API credential (sent in the request body, not a header) | Rotating breaks sales-data sync until updated. This integration is best-effort/unverified against a live response — see `src/integrations/saraplus-client.ts`. |
 | `SARAPLUS_CONN_ID` | SaraPlus connection identifier | Not strictly secret (an ID, not a key) but stored as a secret for consistency since it's paired with `SARAPLUS_ACCESS_KEY` in every request. |
 
-Non-secret identifiers that differ between ADP sandbox/production and live as plain `wrangler.toml` vars or are passed directly: `ADP_CW_END_POINT(_SANDBOX)`, `ADP_PR_END_POINT(_SANDBOX)`, `ADP_CAMPAIGN_ID(_SANDBOX)`, `ADP_CUSTOMER_RELAY_ID(_SANDBOX)`, `ADP_PAYER_ID(_SANDBOX)`. `ADP_CUSTOM_FIELD_ID` is identical in both environments — confirmed with the user — so it has no sandbox variant.
+Non-secret identifiers live as plain `wrangler.toml` `[vars]`. URLs are **built**, not stored whole — `adp-client.ts` constructs `createWorkerUrl` as `${baseUrl}/createAccount/${customerId}/${customerRelayId}` and `paymentUrl` as `${baseUrl}/co/${customerId}/relay`, where `baseUrl` is `https://${ADP_CUSTOMER}.wm.solutions` (production) or `https://${ADP_CUSTOMER}.qa.wm.solutions` (sandbox). `ADP_CUSTOMER` is shared across both modes; `ADP_CUSTOMER_ID`, `ADP_CAMPAIGN_ID`, `ADP_CUSTOMER_RELAY_ID`, and `ADP_PAYER_ID` each have a `_SANDBOX` variant since they differ per environment. `ADP_CUSTOM_FIELD_ID` is identical in both — confirmed with the user — so it has no sandbox variant.
 
 ## How to rotate
 
@@ -57,7 +57,7 @@ npx wrangler secret put ADP_ACCESS_TOKEN           # production, only once sandb
 npx wrangler secret put SARAPLUS_ACCESS_KEY
 npx wrangler secret put SARAPLUS_CONN_ID
 ```
-The non-secret ADP identifiers (endpoint URLs, campaign ID, payer ID, customer relay ID, both sandbox and production) go in `wrangler.toml`'s `[vars]`, not as secrets — see `src/env.d.ts` for the full list of variable names.
+The non-secret ADP identifiers (customer subdomain, customer ID, campaign ID, payer ID, customer relay ID — sandbox and production where applicable) go in `wrangler.toml`'s `[vars]`, not as secrets — see `src/env.d.ts` for the full list of variable names.
 
 ## Recommended cadence
 

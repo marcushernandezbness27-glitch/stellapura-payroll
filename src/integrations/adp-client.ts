@@ -35,29 +35,29 @@ export class AdpPaymentProcessorClient implements PaymentProcessorClient {
   // lookup is async and admin_settings can change without a redeploy.
   // Defaults to "sandbox" — real money is only ever reachable once the admin
   // has explicitly flipped this on the settings page.
+  //
+  // URLs are built, not stored whole: createWorkerUrl = `${baseUrl}/createAccount/${customerId}/${customerRelayId}`,
+  // paymentUrl = `${baseUrl}/co/${customerId}/relay`. baseUrl is
+  // `https://${ADP_CUSTOMER}.wm.solutions` for production or
+  // `https://${ADP_CUSTOMER}.qa.wm.solutions` for sandbox — the customer
+  // subdomain itself is shared across both, only the "qa." prefix and the
+  // numeric IDs change.
   private async getEndpoints(): Promise<AdpEndpoints> {
     const mode = (await getSetting(this.env, "adp_payment_mode", "sandbox")) === "real" ? "real" : "sandbox";
+    const customer = this.env.ADP_CUSTOMER;
+    const baseUrl = customer ? `https://${customer}.${mode === "sandbox" ? "qa." : ""}wm.solutions` : undefined;
 
-    if (mode === "sandbox") {
-      return {
-        mode,
-        createWorkerUrl: this.env.ADP_CW_END_POINT_SANDBOX,
-        paymentUrl: this.env.ADP_PR_END_POINT_SANDBOX,
-        accessToken: this.env.ADP_ACCESS_TOKEN_SANDBOX,
-        campaignId: this.env.ADP_CAMPAIGN_ID_SANDBOX,
-        customerRelayId: this.env.ADP_CUSTOMER_RELAY_ID_SANDBOX,
-        payerId: this.env.ADP_PAYER_ID_SANDBOX,
-      };
-    }
+    const customerId = mode === "sandbox" ? this.env.ADP_CUSTOMER_ID_SANDBOX : this.env.ADP_CUSTOMER_ID;
+    const customerRelayId = mode === "sandbox" ? this.env.ADP_CUSTOMER_RELAY_ID_SANDBOX : this.env.ADP_CUSTOMER_RELAY_ID;
 
     return {
       mode,
-      createWorkerUrl: this.env.ADP_CW_END_POINT,
-      paymentUrl: this.env.ADP_PR_END_POINT,
-      accessToken: this.env.ADP_ACCESS_TOKEN,
-      campaignId: this.env.ADP_CAMPAIGN_ID,
-      customerRelayId: this.env.ADP_CUSTOMER_RELAY_ID,
-      payerId: this.env.ADP_PAYER_ID,
+      createWorkerUrl: baseUrl && customerId && customerRelayId ? `${baseUrl}/createAccount/${customerId}/${customerRelayId}` : undefined,
+      paymentUrl: baseUrl && customerId ? `${baseUrl}/co/${customerId}/relay` : undefined,
+      accessToken: mode === "sandbox" ? this.env.ADP_ACCESS_TOKEN_SANDBOX : this.env.ADP_ACCESS_TOKEN,
+      campaignId: mode === "sandbox" ? this.env.ADP_CAMPAIGN_ID_SANDBOX : this.env.ADP_CAMPAIGN_ID,
+      customerRelayId,
+      payerId: mode === "sandbox" ? this.env.ADP_PAYER_ID_SANDBOX : this.env.ADP_PAYER_ID,
     };
   }
 

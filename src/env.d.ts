@@ -15,24 +15,25 @@ interface Env {
   GCP_WORKLOAD_PROVIDER_ID?: string;
   GCP_SERVICE_ACCOUNT_EMAIL?: string;
   WORKER_BASE_URL?: string;
-  // ADP WorkMarket — real payment processor, production set. ADP_ACCESS_TOKEN
-  // is a secret; the rest are account/endpoint identifiers, not secrets.
+  // ADP WorkMarket — real payment processor. URLs are built, not stored
+  // whole: createWorkerUrl = `${baseUrl}/createAccount/${customerId}/${customerRelayId}`,
+  // paymentUrl = `${baseUrl}/co/${customerId}/relay`, where baseUrl is
+  // `https://${ADP_CUSTOMER}.wm.solutions` (production) or
+  // `https://${ADP_CUSTOMER}.qa.wm.solutions` (sandbox) — see adp-client.ts.
+  // ADP_ACCESS_TOKEN is a secret; the rest are account identifiers, not secrets.
   ADP_ACCESS_TOKEN?: string;
-  ADP_CW_END_POINT?: string;
-  ADP_PR_END_POINT?: string;
+  ADP_CUSTOMER?: string; // subdomain prefix, e.g. "stellapurallc" — shared across sandbox/production
+  ADP_CUSTOMER_ID?: string;
   ADP_CAMPAIGN_ID?: string;
   ADP_CUSTOMER_RELAY_ID?: string;
   ADP_PAYER_ID?: string;
-  ADP_CUSTOM_FIELD_ID?: string;
+  ADP_CUSTOM_FIELD_ID?: string; // identical in both environments — confirmed with the user, no sandbox variant
   // ADP sandbox set — selected instead of the production set above when
   // admin_settings.adp_payment_mode = "sandbox" (the default). Confirmed
-  // with the user: token, both endpoint URLs, campaign ID, payer ID, and
-  // customer relay ID all differ between environments — custom field id
-  // (ADP_CUSTOM_FIELD_ID above) is identical in both, so there's no
-  // sandbox variant of it.
+  // with the user: token, customer ID, campaign ID, payer ID, and customer
+  // relay ID all differ between environments.
   ADP_ACCESS_TOKEN_SANDBOX?: string;
-  ADP_CW_END_POINT_SANDBOX?: string;
-  ADP_PR_END_POINT_SANDBOX?: string;
+  ADP_CUSTOMER_ID_SANDBOX?: string;
   ADP_CAMPAIGN_ID_SANDBOX?: string;
   ADP_CUSTOMER_RELAY_ID_SANDBOX?: string;
   ADP_PAYER_ID_SANDBOX?: string;

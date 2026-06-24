@@ -14,8 +14,24 @@ function mask(value: string | undefined): string {
   return `${value.slice(0, 3)}...${value.slice(-3)}`;
 }
 
+function buildUrls(env: Env, mode: "sandbox" | "real"): { createWorkerUrl: string; paymentUrl: string } {
+  const customer = env.ADP_CUSTOMER;
+  if (!customer) return { createWorkerUrl: "(ADP_CUSTOMER not configured)", paymentUrl: "(ADP_CUSTOMER not configured)" };
+
+  const baseUrl = `https://${customer}.${mode === "sandbox" ? "qa." : ""}wm.solutions`;
+  const customerId = mode === "sandbox" ? env.ADP_CUSTOMER_ID_SANDBOX : env.ADP_CUSTOMER_ID;
+  const relayId = mode === "sandbox" ? env.ADP_CUSTOMER_RELAY_ID_SANDBOX : env.ADP_CUSTOMER_RELAY_ID;
+
+  return {
+    createWorkerUrl: customerId && relayId ? `${baseUrl}/createAccount/${customerId}/${relayId}` : "(customer/relay id not configured)",
+    paymentUrl: customerId ? `${baseUrl}/co/${customerId}/relay` : "(customer id not configured)",
+  };
+}
+
 settings.get("/", async (c) => {
   const mode = await getSetting(c.env, "adp_payment_mode", "sandbox");
+  const sandboxUrls = buildUrls(c.env, "sandbox");
+  const realUrls = buildUrls(c.env, "real");
 
   return c.html(
     <Layout title="Settings">
@@ -37,8 +53,8 @@ settings.get("/", async (c) => {
         <table>
           <thead><tr><th>Setting</th><th>Sandbox</th><th>Real</th></tr></thead>
           <tbody>
-            <tr><td>Create-worker URL</td><td>{c.env.ADP_CW_END_POINT_SANDBOX ?? "(not configured)"}</td><td>{c.env.ADP_CW_END_POINT ?? "(not configured)"}</td></tr>
-            <tr><td>Payment URL</td><td>{c.env.ADP_PR_END_POINT_SANDBOX ?? "(not configured)"}</td><td>{c.env.ADP_PR_END_POINT ?? "(not configured)"}</td></tr>
+            <tr><td>Create-worker URL</td><td>{sandboxUrls.createWorkerUrl}</td><td>{realUrls.createWorkerUrl}</td></tr>
+            <tr><td>Payment URL</td><td>{sandboxUrls.paymentUrl}</td><td>{realUrls.paymentUrl}</td></tr>
             <tr><td>Access token</td><td>{mask(c.env.ADP_ACCESS_TOKEN_SANDBOX)}</td><td>{mask(c.env.ADP_ACCESS_TOKEN)}</td></tr>
           </tbody>
         </table>
