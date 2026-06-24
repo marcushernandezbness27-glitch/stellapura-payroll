@@ -1,10 +1,7 @@
 import { Hono } from "hono";
 import { setCookie } from "hono/cookie";
 import { Layout } from "../../views/layout";
-import { requestOtp, verifyOtp } from "../../services/otp";
-import { createSessionToken } from "../../services/session";
-import { logEvent } from "../../services/events";
-import { getEmailClient, isEmailLive } from "../../integrations";
+import { handleOtpRequest, handleOtpVerify } from "../../services/auth-flow";
 
 const auth = new Hono<{ Bindings: Env }>();
 
@@ -32,25 +29,13 @@ auth.post("/login/request-otp", async (c) => {
   const email = String(body.get("email") ?? "").trim();
 
   const eligible = isAllowedAdminEmail(c.env, email);
-  const result = await requestOtp(c.env, email, "admin", eligible);
-  const emailLive = isEmailLive(c.env);
+  const { devCode, emailLive } = await handleOtpRequest(c.env, email, eligible, "admin", "Your Stellapura admin login code");
 
-  if (eligible && result.devCode && emailLive) {
-    const sendResult = await getEmailClient(c.env).send({
-      to: email,
-      subject: "Your Stellapura admin login code",
-      html: `<p>Your login code is <strong>${result.devCode}</strong>. It expires in 10 minutes.</p>`,
-    });
-    if (!sendResult.success) {
-      await logEvent(c.env, { source: "auth", level: "error", message: `Failed to send admin OTP email: ${sendResult.error}` });
-    }
-  }
-
-  // Only shown when no real email provider is configured — once SENDGRID_API_KEY
-  // and SENDER_EMAIL are set, this banner disappears and the code goes out by email instead.
+  // Only shown when no real email provider is configured — once SENDGRID_API_KEY/
+  // RESEND_API_KEY and SENDER_EMAIL are set, this banner disappears and the code goes out by email instead.
   const devNotice =
-    !emailLive && result.devCode ? (
-      <p style="color:#a05a00">Dev mode (no email provider configured) — your code is <strong>{result.devCode}</strong></p>
+    !emailLive && devCode ? (
+      <p style="color:#a05a00">Dev mode (no email provider configured) — your code is <strong>{devCode}</strong></p>
     ) : null;
 
   return c.html(
@@ -74,9 +59,10 @@ auth.post("/login/verify", async (c) => {
   const email = String(body.get("email") ?? "").trim();
   const code = String(body.get("code") ?? "").trim();
 
-  const ok = await verifyOtp(c.env, email, code, "admin");
-  if (!ok || !isAllowedAdminEmail(c.env, email)) {
-    await logEvent(c.env, { source: "auth", level: "warning", message: `Failed admin login attempt for ${email}` });
+  const eligible = isAllowedAdminEmail(c.env, email);
+  const { success, sessionToken } = await handleOtpVerify(c.env, email, code, eligible, "admin");
+
+  if (!success || !sessionToken) {
     return c.html(
       <Layout title="Admin Login" nav={false}>
         <div class="panel" style="max-width: 360px; margin: 80px auto;">
@@ -88,8 +74,7 @@ auth.post("/login/verify", async (c) => {
     );
   }
 
-  const token = await createSessionToken(c.env, email, "admin");
-  setCookie(c, "admin_session", token, {
+  setCookie(c, "admin_session", sessionToken, {
     httpOnly: true,
     secure: true,
     sameSite: "Lax",
@@ -97,7 +82,6 @@ auth.post("/login/verify", async (c) => {
     maxAge: 8 * 60 * 60,
   });
 
-  await logEvent(c.env, { source: "auth", level: "success", message: `Admin login: ${email}` });
   return c.redirect("/admin");
 });
 

@@ -8,6 +8,7 @@ import { submitPayroll, retryPayment } from "../../services/submit";
 import { sendCommissionNotifications } from "../../services/notifications";
 import { diffAgainstPreviousPayroll } from "../../services/diff";
 import { getLogRoomStub } from "../../services/log-room";
+import { listEngineVersions } from "../../engine/registry";
 
 const payroll = new Hono<{ Bindings: Env; Variables: { adminEmail: string } }>();
 
@@ -83,9 +84,16 @@ payroll.get("/:id", async (c) => {
         </p>
         <p>Period: {p.start_date} → {p.end_date}</p>
         <p>Total: ${(p.total_cents / 100).toFixed(2)} (engine {p.engine_version ?? "—"})</p>
-        <div class="actions-row" style="display:flex; gap:8px;">
+        <div class="actions-row" style="display:flex; gap:8px; align-items:center;">
           {p.status === "initiated" && (
-            <button class="run-action-btn" data-payroll-id={id} data-action="calculate">Calculate</button>
+            <>
+              <select id="engine-version-select">
+                {listEngineVersions().map((v) => (
+                  <option value={v}>{v}</option>
+                ))}
+              </select>
+              <button class="run-action-btn" data-payroll-id={id} data-action="calculate">Calculate</button>
+            </>
           )}
           {p.status === "calculated" && !hasFailedPayments && (
             <button class="run-action-btn" data-payroll-id={id} data-action="submit">Submit</button>
@@ -174,7 +182,7 @@ payroll.get("/:id", async (c) => {
             logWindow.scrollTop = logWindow.scrollHeight;
           }
 
-          function connectAndRun(payrollId, endpoint) {
+          function connectAndRun(payrollId, endpoint, formBody) {
             logPanel.style.display = "block";
             const protocol = window.location.protocol === "https:" ? "wss" : "ws";
             const ws = new WebSocket(protocol + "://" + window.location.host + "/admin/payroll/" + payrollId + "/logs");
@@ -189,14 +197,25 @@ payroll.get("/:id", async (c) => {
             };
 
             ws.onopen = function () {
-              fetch("/admin/payroll/" + payrollId + "/" + endpoint, { method: "POST" });
+              const opts = { method: "POST" };
+              if (formBody) {
+                opts.headers = { "Content-Type": "application/x-www-form-urlencoded" };
+                opts.body = formBody;
+              }
+              fetch("/admin/payroll/" + payrollId + "/" + endpoint, opts);
             };
           }
 
           document.querySelectorAll(".run-action-btn").forEach(function (btn) {
             btn.addEventListener("click", function () {
               btn.disabled = true;
-              connectAndRun(btn.getAttribute("data-payroll-id"), btn.getAttribute("data-action"));
+              const action = btn.getAttribute("data-action");
+              let formBody = null;
+              if (action === "calculate") {
+                const select = document.getElementById("engine-version-select");
+                if (select) formBody = "engineVersion=" + encodeURIComponent(select.value);
+              }
+              connectAndRun(btn.getAttribute("data-payroll-id"), action, formBody);
             });
           });
 
@@ -224,7 +243,14 @@ payroll.get("/:id/logs", async (c) => {
 
 payroll.post("/:id/calculate", async (c) => {
   const id = Number(c.req.param("id"));
-  await calculatePayroll(c.env, id);
+  let engineVersion: string | undefined;
+  try {
+    const body = await c.req.parseBody();
+    engineVersion = typeof body.engineVersion === "string" ? body.engineVersion : undefined;
+  } catch {
+    // No body sent — fall back to the engine's own default.
+  }
+  await calculatePayroll(c.env, id, engineVersion);
   return c.json({ ok: true });
 });
 

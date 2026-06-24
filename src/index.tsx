@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { logEvent } from "./services/events";
+import { PublicLayout } from "./views/public-layout";
 import adminAuth from "./routes/admin/auth";
 import adminDashboard from "./routes/admin/dashboard";
 import adminPayroll from "./routes/admin/payroll";
@@ -40,9 +41,42 @@ app.get("/api/status", async (c) => {
   return c.json({ latestPayroll: results[0] ?? null });
 });
 
+function isApiLikePath(path: string): boolean {
+  return path.startsWith("/admin") || path.startsWith("/api") || path.startsWith("/.well-known");
+}
+
+app.notFound((c) => {
+  if (isApiLikePath(c.req.path)) {
+    return c.json({ error: "Not found" }, 404);
+  }
+  return c.html(
+    <PublicLayout title="Page Not Found" description="This page doesn't exist.">
+      <section class="section" style="text-align:center;">
+        <h1>Page not found</h1>
+        <p>The page you're looking for doesn't exist or may have moved.</p>
+        <p><a href="/">Back to home</a></p>
+      </section>
+    </PublicLayout>,
+    404
+  );
+});
+
 app.onError(async (err, c) => {
   await logEvent(c.env, { source: "worker", level: "error", message: err.message });
-  return c.json({ error: "Internal error" }, 500);
+
+  if (isApiLikePath(c.req.path)) {
+    return c.json({ error: "Internal error" }, 500);
+  }
+  return c.html(
+    <PublicLayout title="Something Went Wrong" description="An unexpected error occurred.">
+      <section class="section" style="text-align:center;">
+        <h1>Something went wrong</h1>
+        <p>An unexpected error occurred. Please try again, or contact support if this keeps happening.</p>
+        <p><a href="/">Back to home</a></p>
+      </section>
+    </PublicLayout>,
+    500
+  );
 });
 
 export default app;

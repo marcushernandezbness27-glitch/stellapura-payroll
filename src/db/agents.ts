@@ -31,6 +31,12 @@ export async function setAgentActive(env: Env, id: number, isActive: boolean): P
     .run();
 }
 
+export async function setAgentRole(env: Env, id: number, role: AgentRole): Promise<void> {
+  await env.DB.prepare("UPDATE agents SET role = ?, updated_at = datetime('now') WHERE id = ?")
+    .bind(role, id)
+    .run();
+}
+
 export async function getAgentByExternalId(env: Env, externalAgentId: string): Promise<AgentRow | null> {
   const row = await env.DB.prepare(
     "SELECT * FROM agents WHERE external_agent_id = ?"
