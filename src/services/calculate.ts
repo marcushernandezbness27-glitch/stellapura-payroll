@@ -1,7 +1,7 @@
 import { getCRMSourceClient } from "../integrations";
 import { listActiveAgents } from "../db/agents";
 import { getPayroll, transitionPayrollStatus } from "../db/payrolls";
-import { insertPaymentsForPayroll, listPaymentsForPayroll } from "../db/payments";
+import { insertPaymentsForPayroll, listPaymentsWithAgentForPayroll } from "../db/payments";
 import { runEngine } from "../engine/registry";
 import type { EngineInput } from "../engine/types";
 import { logEvent } from "./events";
@@ -70,14 +70,16 @@ export async function calculatePayroll(env: Env, payrollId: number, engineVersio
       output.summary.agentCount
     );
     // Read back the just-inserted rows rather than mapping engine output directly —
-    // insertPaymentsForPayroll already resolved external agent ids to internal D1 ids,
-    // and that's the id BigQuery needs to join against, not the external one.
-    const insertedPayments = await listPaymentsForPayroll(env, payrollId);
+    // insertPaymentsForPayroll already resolved external agent ids to internal D1 ids.
+    // external_agent_id is what BigQuery should show a human, agent_id is kept
+    // alongside it only because historical rows already used it as the join key.
+    const insertedPayments = await listPaymentsWithAgentForPayroll(env, payrollId);
     await recordAgentCommissions(
       env,
       payrollId,
       insertedPayments.map((p) => ({
         agent_id: p.agent_id,
+        external_agent_id: p.external_agent_id,
         amount_cents: p.amount_cents,
         holdback_new_cents: p.holdback_new_cents,
         status: p.status,

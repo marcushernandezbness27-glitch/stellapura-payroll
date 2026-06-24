@@ -14,6 +14,7 @@ GCP_PROJECT_NUMBER = "1030604442535"
 GCP_WORKLOAD_POOL_ID = "stellapura-edge-pool"
 GCP_WORKLOAD_PROVIDER_ID = "stellapura-edge-provider"
 GCP_SERVICE_ACCOUNT_EMAIL = "stellapura-edge-worker@rare-scout-457011-m7.iam.gserviceaccount.com"
+SENDER_EMAIL = "no-reply@maillab.live"
 
 [[d1_databases]]
 binding = "DB"

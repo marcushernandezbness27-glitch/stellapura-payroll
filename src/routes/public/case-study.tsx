@@ -1,8 +1,7 @@
 import { Hono } from "hono";
+import { LOOKER_STUDIO_ADMIN_URL as LOOKER_STUDIO_URL } from "../../constants";
 
 const caseStudy = new Hono<{ Bindings: Env }>();
-
-const LOOKER_STUDIO_URL = "https://datastudio.google.com/reporting/cfc1fd44-2fdf-43f2-8835-16e3c758b88d/page/L101F";
 
 caseStudy.get("/case-study", (c) => {
   return c.html(
@@ -11,6 +10,7 @@ caseStudy.get("/case-study", (c) => {
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Commission Payroll Automation Platform — Case Study</title>
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <meta
           name="description"
           content="A fully serverless, edge-native commission payroll automation platform built on Cloudflare Workers — from agent acquisition through calculation, payment, and analytics."

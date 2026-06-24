@@ -47,8 +47,23 @@ export async function diffAgainstPreviousPayroll(env: Env, payrollId: number): P
     } else if (prevAmt !== null && curAmt === null) {
       flag = "missing";
     } else if (prevAmt !== null && curAmt !== null) {
-      changePct = prevAmt === 0 ? (curAmt === 0 ? 0 : 100) : ((curAmt - prevAmt) / Math.abs(prevAmt)) * 100;
-      if (Math.abs(changePct) >= ANOMALY_THRESHOLD_PCT) flag = "changed";
+      const signFlipped = (prevAmt > 0 && curAmt < 0) || (prevAmt < 0 && curAmt > 0);
+      if (signFlipped) {
+        // Crossing zero (e.g. an agent going from owing money to being owed
+        // money) isn't representable as a meaningful percentage in either
+        // direction — flag it directly instead of computing a number that
+        // would be misleading no matter which sign convention is picked.
+        flag = "changed";
+      } else if (prevAmt === 0) {
+        changePct = curAmt === 0 ? 0 : 100;
+        if (Math.abs(changePct) >= ANOMALY_THRESHOLD_PCT) flag = "changed";
+      } else {
+        // Signed denominator (not Math.abs) — within one sign domain this
+        // keeps "got worse" and "got better" consistently opposite-signed
+        // even when prevAmt is negative (a holdback/clawback balance).
+        changePct = ((curAmt - prevAmt) / prevAmt) * 100;
+        if (Math.abs(changePct) >= ANOMALY_THRESHOLD_PCT) flag = "changed";
+      }
     }
 
     entries.push({ agentId, previousAmountCents: prevAmt, currentAmountCents: curAmt, changePct, flag });

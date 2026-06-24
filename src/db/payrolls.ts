@@ -52,6 +52,14 @@ export async function listPayrolls(env: Env, limit = 25): Promise<PayrollRow[]> 
   return results;
 }
 
+// The read (getPayroll) and the write are still two separate D1 round trips,
+// but the write's WHERE clause re-checks status = the value just read — so if
+// a concurrent call already moved the payroll to a different status in between,
+// this UPDATE affects zero rows and we throw instead of silently believing the
+// transition succeeded. This is what actually closes the race: without it, two
+// concurrent calculatePayroll/submitPayroll calls could both pass the earlier
+// VALID_TRANSITIONS check and both proceed to do real work (duplicate payment
+// rows, duplicate processor calls) before either write landed.
 export async function transitionPayrollStatus(
   env: Env,
   id: number,
@@ -66,7 +74,7 @@ export async function transitionPayrollStatus(
     throw new Error(`Invalid payroll transition: ${payroll.status} -> ${toStatus}`);
   }
 
-  await env.DB.prepare(
+  const result = await env.DB.prepare(
     `UPDATE payrolls SET
        status = ?,
        failure = ?,
@@ -74,7 +82,7 @@ export async function transitionPayrollStatus(
        engine_version = COALESCE(?, engine_version),
        failure_count = failure_count + ?,
        updated_at = datetime('now')
-     WHERE id = ?`
+     WHERE id = ? AND status = ?`
   )
     .bind(
       toStatus,
@@ -82,7 +90,14 @@ export async function transitionPayrollStatus(
       opts.totalCents ?? null,
       opts.engineVersion ?? null,
       opts.failure ? 1 : 0,
-      id
+      id,
+      payroll.status
     )
     .run();
+
+  if ((result.meta.changes ?? 0) === 0) {
+    throw new Error(
+      `Concurrent modification: payroll ${id} status changed before the transition to "${toStatus}" could be applied — refusing to proceed`
+    );
+  }
 }

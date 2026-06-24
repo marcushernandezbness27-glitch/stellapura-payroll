@@ -6,6 +6,11 @@ import type { AgentRow } from "../../db/agents";
 
 const portalDashboard = new Hono<{ Bindings: Env; Variables: { agent: AgentRow } }>();
 
+// Wildcard, not an exact-path match — consistent with every other protected
+// router in the app (dashboard.use("*", ...), payroll.use("*", ...), etc.).
+// An exact match here would silently fail to cover any future route added to
+// this file, e.g. /portal/payments or /portal/profile.
+portalDashboard.use("/portal/*", requireAgent);
 portalDashboard.use("/portal", requireAgent);
 
 portalDashboard.get("/portal", async (c) => {

@@ -1,20 +1,20 @@
 import { Hono } from "hono";
 import { Layout } from "../../views/layout";
 import { requireAdmin } from "../../middleware/require-admin";
-import { listAgentRequests, getAgentRequest, setAgentRequestStatus } from "../../db/agent-requests";
-import { upsertAgent } from "../../db/agents";
-import { getEmailClient, isEmailLive } from "../../integrations";
-import { logEvent } from "../../services/events";
+import { listAgentRequests, getAgentRequest } from "../../db/agent-requests";
 
 const requests = new Hono<{ Bindings: Env; Variables: { adminEmail: string } }>();
 
 requests.use("*", requireAdmin);
 
+// Read-only audit log — onboarding itself now happens self-service via
+// /onboard/:token (see routes/public/onboard.tsx), not through admin action here.
 requests.get("/", async (c) => {
   const all = await listAgentRequests(c.env);
   return c.html(
     <Layout title="Agent Requests">
       <h1>Agent Requests</h1>
+      <p style="color:#888;">Read-only — applicants complete onboarding themselves via the link emailed to them.</p>
       <div class="panel">
         <table>
           <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>ZIP</th><th>Status</th><th>Submitted</th><th></th></tr></thead>
@@ -30,7 +30,7 @@ requests.get("/", async (c) => {
                   <td>{r.zip_code}</td>
                   <td><span class={`badge ${r.status === "done" ? "ok" : r.status === "failed" ? "error" : "warn"}`}>{r.status}</span></td>
                   <td>{r.created_at}</td>
-                  <td>{r.status === "pending" && <a href={`/admin/requests/${r.id}`}>Review</a>}</td>
+                  <td><a href={`/admin/requests/${r.id}`}>View</a></td>
                 </tr>
               ))
             )}
@@ -46,6 +46,8 @@ requests.get("/:id", async (c) => {
   const r = await getAgentRequest(c.env, id);
   if (!r) return c.text("Not found", 404);
 
+  const payload = r.payload ? JSON.parse(r.payload) : null;
+
   return c.html(
     <Layout title={`Request #${id}`}>
       <h1>Agent Request #{id}</h1>
@@ -54,70 +56,26 @@ requests.get("/:id", async (c) => {
         <p><strong>Email:</strong> {r.email}</p>
         <p><strong>ZIP:</strong> {r.zip_code}</p>
         <p><strong>Status:</strong> <span class={`badge ${r.status === "done" ? "ok" : r.status === "failed" ? "error" : "warn"}`}>{r.status}</span></p>
+        {r.comment && <p><strong>Comment:</strong> {r.comment}</p>}
+        {!r.onboarding_token && <p style="color:#888;">No onboarding token on file (this request predates the self-service onboarding flow).</p>}
       </div>
 
-      {r.status === "pending" && (
+      {payload && (
         <div class="panel">
-          <h3>Approve &amp; Onboard</h3>
-          <form method="post" action={`/admin/requests/${id}/approve`}>
-            <label>External Agent ID <input type="text" name="externalAgentId" required /></label>
-            <label>Role
-              <select name="role" required>
-                <option value="trainee">Trainee</option>
-                <option value="jr_associate">Jr Associate</option>
-                <option value="senior_associate">Senior Associate</option>
-                <option value="managing_partner">Managing Partner</option>
-              </select>
-            </label>
-            <button type="submit">Approve</button>
-          </form>
-          <form method="post" action={`/admin/requests/${id}/reject`} style="margin-top:10px;">
-            <input type="text" name="reason" placeholder="Rejection reason" />
-            <button type="submit">Reject</button>
-          </form>
+          <h3>Onboarding Submission</h3>
+          <table>
+            <tbody>
+              {Object.entries(payload).map(([key, value]) => (
+                <tr><td><strong>{key}</strong></td><td>{String(value)}</td></tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
+
       <p><a href="/admin/requests">&lt; Back to list</a></p>
     </Layout>
   );
-});
-
-requests.post("/:id/approve", async (c) => {
-  const id = Number(c.req.param("id"));
-  const r = await getAgentRequest(c.env, id);
-  if (!r) return c.text("Not found", 404);
-
-  const body = await c.req.formData();
-  const externalAgentId = String(body.get("externalAgentId") ?? "").trim();
-  const role = String(body.get("role") ?? "trainee") as "trainee" | "jr_associate" | "senior_associate" | "managing_partner";
-
-  await upsertAgent(c.env, { externalAgentId, name: r.name, email: r.email, role });
-  await setAgentRequestStatus(c.env, id, "done", `Onboarded as agent ${externalAgentId}`);
-  await logEvent(c.env, { source: "agent_request", level: "success", message: `Approved request #${id} → agent ${externalAgentId}` });
-
-  if (isEmailLive(c.env)) {
-    await getEmailClient(c.env).send({
-      to: r.email,
-      subject: "You're onboarded!",
-      html: `<p>Hi ${r.name},</p><p>Your application has been approved. You're now active in the Stellapura sales network and will be included in upcoming payroll runs.</p>`,
-    });
-  }
-
-  return c.redirect("/admin/requests");
-});
-
-requests.post("/:id/reject", async (c) => {
-  const id = Number(c.req.param("id"));
-  const r = await getAgentRequest(c.env, id);
-  if (!r) return c.text("Not found", 404);
-
-  const body = await c.req.formData();
-  const reason = String(body.get("reason") ?? "Not approved").trim();
-
-  await setAgentRequestStatus(c.env, id, "failed", reason);
-  await logEvent(c.env, { source: "agent_request", level: "warning", message: `Rejected request #${id}: ${reason}` });
-
-  return c.redirect("/admin/requests");
 });
 
 export default requests;

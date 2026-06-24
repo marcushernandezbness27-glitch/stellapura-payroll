@@ -1,10 +1,12 @@
 import type { FC, PropsWithChildren } from "hono/jsx";
+import { LOOKER_STUDIO_ADMIN_URL } from "../constants";
 
 export const Layout: FC<PropsWithChildren<{ title: string; nav?: boolean }>> = ({ title, nav = true, children }) => (
   <html>
     <head>
       <meta charset="utf-8" />
       <title>{title} · Stellapura</title>
+      <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
       <style>{`
         body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #1a1a1a; }
         nav { background: #14213d; color: white; padding: 12px 24px; display: flex; gap: 20px; align-items: center; }
@@ -32,6 +34,8 @@ export const Layout: FC<PropsWithChildren<{ title: string; nav?: boolean }>> = (
           <a href="/admin">Dashboard</a>
           <a href="/admin/payroll">Payrolls</a>
           <a href="/admin/requests">Agent Requests</a>
+          <a href="/admin/agents">Agents</a>
+          <a href={LOOKER_STUDIO_ADMIN_URL} target="_blank" rel="noopener noreferrer">Analytics ↗</a>
         </nav>
       )}
       <main>{children}</main>

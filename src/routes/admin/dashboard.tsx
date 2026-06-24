@@ -5,6 +5,7 @@ import { recentEvents, logEvent } from "../../services/events";
 import { listPayrolls } from "../../db/payrolls";
 import { isBigQueryLive } from "../../integrations/bigquery";
 import { setupAnalyticsSchema } from "../../services/analytics";
+import { LOOKER_STUDIO_ADMIN_URL } from "../../constants";
 
 const dashboard = new Hono<{ Bindings: Env; Variables: { adminEmail: string } }>();
 
@@ -48,6 +49,10 @@ dashboard.get("/", async (c) => {
               <button type="submit">Run schema setup</button>
             </form>
           )}
+        </div>
+        <div class="panel">
+          <h3>Analytics Dashboard</h3>
+          <a href={LOOKER_STUDIO_ADMIN_URL} target="_blank" rel="noopener noreferrer">Open Looker Studio report →</a>
         </div>
         <div class="panel">
           <h3>Active Payrolls</h3>
@@ -112,7 +117,8 @@ dashboard.get("/setup/bigquery/verify", async (c) => {
   const bq = new BigQueryClient(c.env);
   const runs = await bq.query("SELECT payroll_id, status, total_cents, agent_count FROM stellapura_analytics.payroll_runs ORDER BY recorded_at DESC LIMIT 20");
   const commissions = await bq.query("SELECT COUNT(*) as count FROM stellapura_analytics.agent_commissions");
-  return c.json({ runs, commissions });
+  const latestExternalIds = await bq.query("SELECT payroll_id, agent_id, external_agent_id, amount_cents FROM stellapura_analytics.agent_commissions ORDER BY recorded_at DESC LIMIT 4");
+  return c.json({ runs, commissions, latestExternalIds });
 });
 
 export default dashboard;

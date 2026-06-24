@@ -10,6 +10,7 @@ export const PublicLayout: FC<PropsWithChildren<{ title: string; description: st
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>{title} · Stellapura</title>
+      <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
       <meta name="description" content={description} />
       <meta property="og:title" content={title} />
       <meta property="og:description" content={description} />

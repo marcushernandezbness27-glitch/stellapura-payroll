@@ -3,8 +3,12 @@ import { PublicLayout } from "../../views/public-layout";
 import { createAgentRequest, findExistingRequest } from "../../db/agent-requests";
 import { getEmailClient, isEmailLive } from "../../integrations";
 import { logEvent } from "../../services/events";
+import { checkRateLimit, getClientIp } from "../../services/rate-limit";
 
 const register = new Hono<{ Bindings: Env }>();
+
+const MAX_REGISTRATIONS_PER_WINDOW = 5;
+const REGISTRATION_WINDOW_SECONDS = 900; // 15 minutes
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -15,7 +19,7 @@ register.get("/register", (c) => {
     <PublicLayout title="Apply to Join" description="Apply to join the Stellapura sales network in under a minute.">
       <section class="section">
         <h1>Apply to Join</h1>
-        <p>Fill out the form below — we'll review your application and follow up by email.</p>
+        <p>Fill out the form below — we'll email you a link to complete onboarding.</p>
         <form class="register-form" method="post" action="/register">
           <input type="text" name="name" placeholder="Full name" required />
           <input type="email" name="email" placeholder="Email address" required />
@@ -28,6 +32,12 @@ register.get("/register", (c) => {
 });
 
 register.post("/register", async (c) => {
+  const ip = getClientIp(c.req.raw);
+  const allowed = await checkRateLimit(c.env, `register_ip:${ip}`, MAX_REGISTRATIONS_PER_WINDOW, REGISTRATION_WINDOW_SECONDS);
+  if (!allowed) {
+    return c.text("Too many applications from this network — please try again later.", 429);
+  }
+
   const body = await c.req.formData();
   const name = String(body.get("name") ?? "").trim();
   const email = String(body.get("email") ?? "").trim();
@@ -51,28 +61,46 @@ register.post("/register", async (c) => {
       <PublicLayout title="Application Received" description="Your application is already on file.">
         <section class="section" style="text-align:center;">
           <h1>You've already applied</h1>
-          <p>We found an existing application for this email (status: {existing.status}). We'll follow up by email — no need to apply again.</p>
+          <p>We found an existing application for this email (status: {existing.status}). Check your inbox for the onboarding link, or contact support if you can't find it.</p>
         </section>
       </PublicLayout>
     );
   }
 
-  const requestId = await createAgentRequest(c.env, { name, email, zipCode });
+  const { id: requestId, onboardingToken } = await createAgentRequest(c.env, { name, email, zipCode });
   await logEvent(c.env, { source: "agent_request", level: "info", message: `New agent application: ${name} (${email})`, meta: { requestId } });
 
-  if (isEmailLive(c.env)) {
-    await getEmailClient(c.env).send({
+  const onboardingUrl = `${c.env.WORKER_BASE_URL ?? new URL(c.req.url).origin}/onboard/${onboardingToken}`;
+  const emailLive = isEmailLive(c.env);
+
+  if (emailLive) {
+    const sendResult = await getEmailClient(c.env).send({
       to: email,
-      subject: "We received your application",
-      html: `<p>Hi ${name},</p><p>Thanks for applying to join Stellapura. We're reviewing your application and will follow up soon.</p>`,
+      subject: "Complete your Stellapura onboarding",
+      html: `<p>Hi ${name},</p><p>Thanks for applying to join Stellapura. Click the link below to complete your onboarding:</p><p><a href="${onboardingUrl}">${onboardingUrl}</a></p>`,
     });
+    if (!sendResult.success) {
+      await logEvent(c.env, {
+        source: "agent_request",
+        level: "error",
+        message: `Failed to send onboarding-link email to ${email}: ${sendResult.error}`,
+        meta: { requestId },
+      });
+    }
   }
 
   return c.html(
     <PublicLayout title="Application Received" description="Your application has been received.">
       <section class="section" style="text-align:center;">
-        <h1>Application received!</h1>
-        <p>Thanks, {name}. We've received your application and will email you at <strong>{email}</strong> with next steps.</p>
+        <h1>Almost there!</h1>
+        {emailLive ? (
+          <p>Thanks, {name}. Check <strong>{email}</strong> for a link to complete your onboarding.</p>
+        ) : (
+          <>
+            <p style="color:#a05a00">No email provider is configured, so we can't send you the onboarding link automatically — here it is directly:</p>
+            <p><a href={onboardingUrl}>{onboardingUrl}</a></p>
+          </>
+        )}
       </section>
     </PublicLayout>
   );

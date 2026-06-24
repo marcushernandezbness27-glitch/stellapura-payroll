@@ -1,6 +1,6 @@
 import { getPaymentProcessorClient } from "../integrations";
 import { getPayroll, transitionPayrollStatus } from "../db/payrolls";
-import { listPaymentsWithAgentForPayroll, getPaymentWithAgent, setPaymentStatus } from "../db/payments";
+import { listPaymentsWithAgentForPayroll, getPaymentWithAgent, setPaymentStatus, type PaymentWithAgent } from "../db/payments";
 import { setAgentHoldback } from "../db/agents";
 import { logEvent } from "./events";
 import { broadcastLiveLog } from "./log-room";
@@ -13,6 +13,57 @@ async function applyHoldbackUpdate(env: Env, agentId: number, holdbackNewCents: 
   if (row) await setAgentHoldback(env, row.external_agent_id, holdbackNewCents);
 }
 
+type SubmitOutcome = "paid" | "failed" | "skipped" | "claim_lost";
+
+// The CAS claim happens BEFORE the payment processor is ever called — that's
+// what actually prevents a double real-money payout. Writing the final status
+// with a guard (so a second writer can't downgrade a "paid" row) closes the
+// DB-corruption half of the race, but only claiming first closes the
+// double-disbursement half: once a caller wins the "requested" claim, any
+// concurrent caller for the same payment loses its own claim attempt and
+// returns before ever touching the external processor.
+async function processOnePayment(
+  env: Env,
+  payment: PaymentWithAgent,
+  payrollId: number,
+  memoSuffix: string
+): Promise<SubmitOutcome> {
+  const claimed = await setPaymentStatus(env, payment.id, "requested", undefined, payment.status);
+  if (!claimed) {
+    await broadcastLiveLog(env, payrollId, {
+      level: "warning",
+      message: `Agent ${payment.external_agent_id} skipped — already claimed by a concurrent submission`,
+    });
+    return "claim_lost";
+  }
+
+  const client = getPaymentProcessorClient(env);
+  const onboarding = await client.getOnboardingStatus(payment.external_agent_id);
+
+  if (!onboarding.onboarded || !onboarding.workerId) {
+    await setPaymentStatus(env, payment.id, "failed", "Agent is not onboarded with the payment processor", "requested");
+    await broadcastLiveLog(env, payrollId, { level: "error", message: `Agent ${payment.external_agent_id} not onboarded — payment failed` });
+    return "failed";
+  }
+
+  const result = await client.submitPayment({
+    workerId: onboarding.workerId,
+    amountCents: payment.amount_cents,
+    memo: `Payroll ${payrollId} commission${memoSuffix}`,
+  });
+
+  if (result.success) {
+    await setPaymentStatus(env, payment.id, "paid", result.externalPaymentId, "requested");
+    await applyHoldbackUpdate(env, payment.agent_id, payment.holdback_new_cents);
+    await broadcastLiveLog(env, payrollId, { level: "success", message: `Agent ${payment.external_agent_id} paid $${(payment.amount_cents / 100).toFixed(2)}` });
+    return "paid";
+  }
+
+  await setPaymentStatus(env, payment.id, "failed", result.errorReason ?? "Unknown error", "requested");
+  await broadcastLiveLog(env, payrollId, { level: "error", message: `Agent ${payment.external_agent_id} payment failed: ${result.errorReason}` });
+  return "failed";
+}
+
 export async function submitPayroll(env: Env, payrollId: number): Promise<void> {
   const payroll = await getPayroll(env, payrollId);
   if (!payroll) throw new Error(`Payroll ${payrollId} not found`);
@@ -21,47 +72,33 @@ export async function submitPayroll(env: Env, payrollId: number): Promise<void> 
   await broadcastLiveLog(env, payrollId, { level: "info", message: "Submission started" });
 
   const payments = await listPaymentsWithAgentForPayroll(env, payrollId);
-  const client = getPaymentProcessorClient(env);
+  let paidCount = 0;
+  let skippedCount = 0;
   let failureCount = 0;
 
   for (const payment of payments) {
-    if (payment.status === "paid") continue; // already settled in a prior run
+    if (payment.status === "paid") {
+      paidCount++;
+      continue; // already settled in a prior run
+    }
 
     if (payment.amount_cents <= 0) {
-      await setPaymentStatus(env, payment.id, "skipped", "Zero or negative amount — nothing to pay");
+      await setPaymentStatus(env, payment.id, "skipped", "Zero or negative amount — nothing to pay", payment.status);
       await broadcastLiveLog(env, payrollId, { level: "warning", message: `Agent ${payment.external_agent_id} skipped (amount $${(payment.amount_cents / 100).toFixed(2)})` });
+      skippedCount++;
       continue;
     }
 
-    const onboarding = await client.getOnboardingStatus(payment.external_agent_id);
-    if (!onboarding.onboarded || !onboarding.workerId) {
-      failureCount++;
-      await setPaymentStatus(env, payment.id, "failed", "Agent is not onboarded with the payment processor");
-      await broadcastLiveLog(env, payrollId, { level: "error", message: `Agent ${payment.external_agent_id} not onboarded — payment failed` });
-      continue;
-    }
-
-    const result = await client.submitPayment({
-      workerId: onboarding.workerId,
-      amountCents: payment.amount_cents,
-      memo: `Payroll ${payrollId} commission`,
-    });
-
-    if (result.success) {
-      await setPaymentStatus(env, payment.id, "paid", result.externalPaymentId);
-      await applyHoldbackUpdate(env, payment.agent_id, payment.holdback_new_cents);
-      await broadcastLiveLog(env, payrollId, { level: "success", message: `Agent ${payment.external_agent_id} paid $${(payment.amount_cents / 100).toFixed(2)}` });
-    } else {
-      failureCount++;
-      await setPaymentStatus(env, payment.id, "failed", result.errorReason ?? "Unknown error");
-      await broadcastLiveLog(env, payrollId, { level: "error", message: `Agent ${payment.external_agent_id} payment failed: ${result.errorReason}` });
-    }
+    const outcome = await processOnePayment(env, payment, payrollId, "");
+    if (outcome === "paid") paidCount++;
+    else if (outcome === "failed") failureCount++;
+    // "claim_lost" counts toward neither — another concurrent call owns its outcome.
   }
 
   const toStatus = failureCount > 0 ? "calculated" : "submitted";
   await transitionPayrollStatus(env, payrollId, toStatus, { failure: failureCount > 0 });
 
-  const summary = `Submission finished: ${payments.length - failureCount}/${payments.length} succeeded`;
+  const summary = `Submission finished: ${paidCount} paid, ${skippedCount} skipped, ${failureCount} failed (of ${payments.length})`;
   await logEvent(env, { source: "payroll", level: failureCount > 0 ? "warning" : "success", message: `Payroll ${payrollId} ${summary}` });
   await broadcastLiveLog(env, payrollId, { level: failureCount > 0 ? "warning" : "success", message: summary, action: "finished" });
 
@@ -76,30 +113,25 @@ export async function submitPayroll(env: Env, payrollId: number): Promise<void> 
 export async function retryPayment(env: Env, paymentId: number): Promise<void> {
   const payment = await getPaymentWithAgent(env, paymentId);
   if (!payment) throw new Error(`Payment ${paymentId} not found`);
-  if (payment.status !== "failed") throw new Error(`Payment ${paymentId} is not in a failed state`);
-
-  const client = getPaymentProcessorClient(env);
-  const onboarding = await client.getOnboardingStatus(payment.external_agent_id);
-
-  if (!onboarding.onboarded || !onboarding.workerId) {
-    await setPaymentStatus(env, paymentId, "failed", "Agent still not onboarded with the payment processor");
-    await broadcastLiveLog(env, payment.payroll_id, { level: "error", message: `Retry failed: agent ${payment.external_agent_id} still not onboarded` });
+  if (payment.status !== "failed") {
+    // Not necessarily a caller error — a concurrent retry/submission may have
+    // already moved this payment forward between when the UI rendered the
+    // Retry button and when this request landed. Treat it as a no-op rather
+    // than a 500, same as the claim_lost path below.
+    await broadcastLiveLog(env, payment.payroll_id, {
+      level: "warning",
+      message: `Retry for agent ${payment.external_agent_id} skipped — payment is no longer in a failed state (current: ${payment.status})`,
+    });
     return;
   }
 
-  const result = await client.submitPayment({
-    workerId: onboarding.workerId,
-    amountCents: payment.amount_cents,
-    memo: `Payroll ${payment.payroll_id} commission (retry)`,
-  });
-
-  if (result.success) {
-    await setPaymentStatus(env, paymentId, "paid", result.externalPaymentId);
-    await applyHoldbackUpdate(env, payment.agent_id, payment.holdback_new_cents);
-    await broadcastLiveLog(env, payment.payroll_id, { level: "success", message: `Retry succeeded: agent ${payment.external_agent_id} paid $${(payment.amount_cents / 100).toFixed(2)}` });
-  } else {
-    await setPaymentStatus(env, paymentId, "failed", result.errorReason ?? "Unknown error");
-    await broadcastLiveLog(env, payment.payroll_id, { level: "error", message: `Retry failed for agent ${payment.external_agent_id}: ${result.errorReason}` });
+  const outcome = await processOnePayment(env, payment, payment.payroll_id, " (retry)");
+  if (outcome === "claim_lost") {
+    await broadcastLiveLog(env, payment.payroll_id, {
+      level: "warning",
+      message: `Retry for agent ${payment.external_agent_id} aborted — payment already being processed elsewhere`,
+    });
+    return;
   }
 
   // If every payment for this payroll is now settled, advance the payroll status.

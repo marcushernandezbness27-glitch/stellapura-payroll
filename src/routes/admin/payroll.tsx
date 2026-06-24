@@ -141,7 +141,9 @@ payroll.get("/:id", async (c) => {
                       {!diff?.previousPayrollId && "—"}
                       {d?.flag === "new" && <span class="badge warn">new</span>}
                       {d?.flag === "missing" && <span class="badge error">missing</span>}
-                      {d?.flag === "changed" && <span class="badge error">{d.changePct?.toFixed(0)}%</span>}
+                      {d?.flag === "changed" && (
+                        <span class="badge error">{d.changePct === null ? "sign flip" : `${d.changePct.toFixed(0)}%`}</span>
+                      )}
                       {diff?.previousPayrollId && (!d || d.flag === "stable") && <span class="badge ok">stable</span>}
                     </td>
                     <td>
@@ -234,6 +236,16 @@ payroll.post("/:id/submit", async (c) => {
 
 payroll.post("/:id/complete", async (c) => {
   const id = Number(c.req.param("id"));
+  // The "Mark Completed" button is only rendered when !hasFailedPayments, but
+  // that's a UI gate only — a direct POST must re-check server-side, or a
+  // payroll with unresolved failed payments could be marked complete with no
+  // recovery path, since "completed" is a terminal state in the state machine.
+  const payments = await listPaymentsForPayroll(c.env, id);
+  const unsettled = payments.filter((p) => p.status !== "paid" && p.status !== "skipped");
+  if (unsettled.length > 0) {
+    return c.text(`Cannot complete: ${unsettled.length} payment(s) are not yet settled (status: ${unsettled.map((p) => p.status).join(", ")})`, 409);
+  }
+
   await transitionPayrollStatus(c.env, id, "completed");
   await sendCommissionNotifications(c.env, id);
   return c.redirect(`/admin/payroll/${id}`);

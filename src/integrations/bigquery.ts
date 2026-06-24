@@ -52,6 +52,17 @@ export class BigQueryClient {
     }
   }
 
+  // BigQuery can't change a column's type in place, but adding a new nullable
+  // column to an existing table is a normal, safe schema migration — this is
+  // how agent_id (internal DB id, not meaningful outside this system) gets
+  // supplemented with external_agent_id (the SaraPlus-style id people
+  // actually recognize) without breaking any historical rows.
+  async ensureColumn(datasetId: string, tableId: string, columnName: string, type: BQField["type"]): Promise<void> {
+    const projectId = this.env.GCP_PROJECT_ID;
+    const sql = `ALTER TABLE \`${projectId}.${datasetId}.${tableId}\` ADD COLUMN IF NOT EXISTS ${columnName} ${type}`;
+    await this.query(sql);
+  }
+
   async query<T = Record<string, unknown>>(sql: string): Promise<T[]> {
     const projectId = this.env.GCP_PROJECT_ID;
     const res = await this.authedFetch(`/projects/${projectId}/queries`, {

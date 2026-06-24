@@ -3,6 +3,8 @@
 interface Env {
   SESSION_SECRET: string;
   // Optional — absence means the stub email client is used (see integrations/index.ts).
+  // RESEND_API_KEY is preferred over SENDGRID_API_KEY if both are set.
+  RESEND_API_KEY?: string;
   SENDGRID_API_KEY?: string;
   SENDER_EMAIL?: string;
   // Workload Identity Federation — no GCP service account key involved.

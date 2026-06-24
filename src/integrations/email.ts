@@ -49,3 +49,28 @@ export class SendGridEmailClient implements EmailClient {
     return { success: true };
   }
 }
+
+export class ResendEmailClient implements EmailClient {
+  constructor(private apiKey: string, private fromEmail: string) {}
+
+  async send(message: EmailMessage): Promise<EmailResult> {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: this.fromEmail,
+        to: [message.to],
+        subject: message.subject,
+        html: message.html,
+      }),
+    });
+
+    if (!res.ok) {
+      return { success: false, error: `Resend ${res.status}: ${await res.text()}` };
+    }
+    return { success: true };
+  }
+}

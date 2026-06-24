@@ -1,3 +1,5 @@
+import { checkRateLimit } from "./rate-limit";
+
 export type OtpPurpose = "admin" | "agent";
 
 async function sha256Hex(input: string): Promise<string> {
@@ -31,15 +33,15 @@ export async function requestOtp(
   purpose: OtpPurpose,
   isEligible: boolean
 ): Promise<{ devCode?: string }> {
-  const rateKey = `otp_rate:${purpose}:${email}`;
-  const rateCountRaw = await env.KV.get(rateKey);
-  const rateCount = rateCountRaw ? parseInt(rateCountRaw, 10) : 0;
-
-  if (!isEligible || rateCount >= MAX_REQUESTS_PER_WINDOW) {
+  if (!isEligible) {
     return {}; // silent no-op — identical response to the caller either way
   }
 
-  await env.KV.put(rateKey, String(rateCount + 1), { expirationTtl: RATE_LIMIT_TTL_SECONDS });
+  const rateKey = `otp_rate:${purpose}:${email}`;
+  const allowed = await checkRateLimit(env, rateKey, MAX_REQUESTS_PER_WINDOW, RATE_LIMIT_TTL_SECONDS);
+  if (!allowed) {
+    return {};
+  }
 
   const code = generateCode();
   const record: OtpRecord = { codeHash: await sha256Hex(code), attempts: 0 };

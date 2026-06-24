@@ -20,12 +20,16 @@ export async function setupAnalyticsSchema(env: Env): Promise<void> {
 
   await bq.ensureTable(DATASET, "agent_commissions", [
     { name: "payroll_id", type: "INTEGER", mode: "REQUIRED" },
-    { name: "agent_id", type: "INTEGER", mode: "REQUIRED" },
+    { name: "agent_id", type: "INTEGER", mode: "REQUIRED" }, // internal DB id — kept for historical rows, not meaningful to a human reader
     { name: "amount_cents", type: "INTEGER", mode: "REQUIRED" },
     { name: "holdback_new_cents", type: "INTEGER", mode: "REQUIRED" },
     { name: "status", type: "STRING", mode: "REQUIRED" },
     { name: "recorded_at", type: "TIMESTAMP", mode: "REQUIRED" },
   ]);
+
+  // Added after the fact — existing tables don't get this from ensureTable
+  // (which only creates missing tables, never alters existing ones).
+  await bq.ensureColumn(DATASET, "agent_commissions", "external_agent_id", "STRING");
 }
 
 // Every write here is best-effort — analytics must never block or fail the
@@ -57,7 +61,7 @@ export async function recordPayrollRun(
 export async function recordAgentCommissions(
   env: Env,
   payrollId: number,
-  payments: { agent_id: number; amount_cents: number; holdback_new_cents: number; status: string }[]
+  payments: { agent_id: number; external_agent_id: string; amount_cents: number; holdback_new_cents: number; status: string }[]
 ): Promise<void> {
   if (!isBigQueryLive(env) || payments.length === 0) return;
   try {
@@ -69,6 +73,7 @@ export async function recordAgentCommissions(
       payments.map((p) => ({
         payroll_id: payrollId,
         agent_id: p.agent_id,
+        external_agent_id: p.external_agent_id,
         amount_cents: p.amount_cents,
         holdback_new_cents: p.holdback_new_cents,
         status: p.status,

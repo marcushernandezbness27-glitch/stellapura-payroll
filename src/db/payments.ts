@@ -112,15 +112,28 @@ export async function getAgentLifetimeEarnings(env: Env, agentId: number): Promi
   return row?.total ?? 0;
 }
 
+// When expectedCurrentStatus is given, the UPDATE only applies if the row is
+// still in that status (compare-and-swap via the WHERE clause) — returns
+// whether the write actually happened, so callers can detect a lost race
+// instead of blindly overwriting whatever another concurrent call already wrote.
 export async function setPaymentStatus(
   env: Env,
   paymentId: number,
   status: PaymentStatus,
-  comment?: string
-): Promise<void> {
-  await env.DB.prepare(
-    "UPDATE payments SET status = ?, comment = ?, updated_at = datetime('now') WHERE id = ?"
-  )
-    .bind(status, comment ?? null, paymentId)
-    .run();
+  comment?: string,
+  expectedCurrentStatus?: PaymentStatus
+): Promise<boolean> {
+  const result = expectedCurrentStatus
+    ? await env.DB.prepare(
+        "UPDATE payments SET status = ?, comment = ?, updated_at = datetime('now') WHERE id = ? AND status = ?"
+      )
+        .bind(status, comment ?? null, paymentId, expectedCurrentStatus)
+        .run()
+    : await env.DB.prepare(
+        "UPDATE payments SET status = ?, comment = ?, updated_at = datetime('now') WHERE id = ?"
+      )
+        .bind(status, comment ?? null, paymentId)
+        .run();
+
+  return (result.meta.changes ?? 0) > 0;
 }

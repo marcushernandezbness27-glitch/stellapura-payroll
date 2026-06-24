@@ -20,6 +20,17 @@ export async function listActiveAgents(env: Env): Promise<AgentRow[]> {
   return results;
 }
 
+export async function listAllAgents(env: Env): Promise<AgentRow[]> {
+  const { results } = await env.DB.prepare("SELECT * FROM agents ORDER BY id DESC").all<AgentRow>();
+  return results;
+}
+
+export async function setAgentActive(env: Env, id: number, isActive: boolean): Promise<void> {
+  await env.DB.prepare("UPDATE agents SET is_active = ?, updated_at = datetime('now') WHERE id = ?")
+    .bind(isActive ? 1 : 0, id)
+    .run();
+}
+
 export async function getAgentByExternalId(env: Env, externalAgentId: string): Promise<AgentRow | null> {
   const row = await env.DB.prepare(
     "SELECT * FROM agents WHERE external_agent_id = ?"
@@ -34,10 +45,10 @@ export async function upsertAgent(
   agent: { externalAgentId: string; name: string; email: string; role: AgentRole }
 ): Promise<void> {
   await env.DB.prepare(
-    `INSERT INTO agents (external_agent_id, name, email, role)
-     VALUES (?, ?, ?, ?)
+    `INSERT INTO agents (external_agent_id, name, email, role, onboarded)
+     VALUES (?, ?, ?, ?, 1)
      ON CONFLICT(external_agent_id) DO UPDATE SET
-       name = excluded.name, email = excluded.email, role = excluded.role,
+       name = excluded.name, email = excluded.email, role = excluded.role, onboarded = 1,
        updated_at = datetime('now')`
   )
     .bind(agent.externalAgentId, agent.name, agent.email, agent.role)

@@ -3,7 +3,7 @@ import { StubCRMSourceClient } from "./crm-source";
 import type { PaymentProcessorClient } from "./payment-processor";
 import { StubPaymentProcessorClient } from "./payment-processor";
 import type { EmailClient } from "./email";
-import { StubEmailClient, SendGridEmailClient } from "./email";
+import { StubEmailClient, SendGridEmailClient, ResendEmailClient } from "./email";
 
 export function getCRMSourceClient(env: Env): CRMSourceClient {
   if ((env.USE_REAL_INTEGRATIONS as string) === "true") {
@@ -20,9 +20,14 @@ export function getPaymentProcessorClient(env: Env): PaymentProcessorClient {
 }
 
 // Email is allowed to flip independently of the CRM/payment-processor flag —
-// a SendGrid key is much lower-risk to wire in early than production money-moving
-// credentials, so this checks its own secret rather than USE_REAL_INTEGRATIONS.
+// an email provider key is much lower-risk to wire in early than production
+// money-moving credentials, so this checks its own secrets rather than
+// USE_REAL_INTEGRATIONS. Resend is preferred (recurring free tier, no trial
+// credit cliff like SendGrid hit) but SendGrid keeps working if configured instead.
 export function getEmailClient(env: Env): EmailClient {
+  if (env.RESEND_API_KEY && env.SENDER_EMAIL) {
+    return new ResendEmailClient(env.RESEND_API_KEY, env.SENDER_EMAIL);
+  }
   if (env.SENDGRID_API_KEY && env.SENDER_EMAIL) {
     return new SendGridEmailClient(env.SENDGRID_API_KEY, env.SENDER_EMAIL);
   }
@@ -30,5 +35,5 @@ export function getEmailClient(env: Env): EmailClient {
 }
 
 export function isEmailLive(env: Env): boolean {
-  return Boolean(env.SENDGRID_API_KEY && env.SENDER_EMAIL);
+  return Boolean((env.RESEND_API_KEY || env.SENDGRID_API_KEY) && env.SENDER_EMAIL);
 }
