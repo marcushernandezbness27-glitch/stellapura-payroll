@@ -16,6 +16,19 @@ GCP_WORKLOAD_PROVIDER_ID = "stellapura-edge-provider"
 GCP_SERVICE_ACCOUNT_EMAIL = "stellapura-edge-worker@rare-scout-457011-m7.iam.gserviceaccount.com"
 SENDER_EMAIL = "no-reply@maillab.live"
 
+# ADP WorkMarket — non-secret account identifiers only. Tokens are secrets,
+# set via `wrangler secret put ADP_ACCESS_TOKEN` / `ADP_ACCESS_TOKEN_SANDBOX`,
+# never here. ADP_CUSTOMER is shared across both modes; the rest differ.
+ADP_CUSTOMER = "stellapurallc"
+ADP_CUSTOMER_ID = "3939"
+ADP_CUSTOMER_RELAY_ID = "5585"
+ADP_CAMPAIGN_ID = "79922C6DF1C9224775CF23813032CAD09782D9BD46608C3A38979ED97A1AF790"
+ADP_PAYER_ID = "90772751"
+ADP_CUSTOMER_ID_SANDBOX = "260"
+ADP_CUSTOMER_RELAY_ID_SANDBOX = "292"
+ADP_CAMPAIGN_ID_SANDBOX = "E2EF28011D7FBD9DF554F9441C7F23953AA103E0E3AFA745113C1D0CD121901C"
+ADP_PAYER_ID_SANDBOX = "26516068"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "stellapura"
