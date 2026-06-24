@@ -8,8 +8,13 @@ for, and how to rotate it — not the values themselves.
 |--------|---------|------------------|
 | `SESSION_SECRET` | HMAC key signing admin/agent session cookies | Rotating invalidates **every** active session immediately — everyone gets logged out. No other side effects. |
 | `OIDC_PRIVATE_KEY` | Self-signed JWT key for the BigQuery Workload Identity Federation chain | Rotating breaks BigQuery writes until the matching public JWK in `src/services/oidc-jwks.ts` is updated to match. These two **must** be rotated together. |
-| `RESEND_API_KEY` | Primary email provider | Rotating has no other side effects — just generate a new key in Resend, run `wrangler secret put`, redeploy. |
-| `SENDGRID_API_KEY` | Fallback email provider (used only if `RESEND_API_KEY` is unset) | Same as above, lower priority since Resend is primary. |
+| `RESEND_API_KEY` | Email provider | Rotating has no other side effects — just generate a new key in Resend, run `wrangler secret put`, redeploy. (SendGrid was removed entirely — Resend is the only provider now.) |
+| `ADP_ACCESS_TOKEN` | ADP WorkMarket bearer token, **production** | Real-money credential. Rotating breaks live payment submission/onboarding until updated — coordinate with the admin settings page's sandbox/real toggle so a rotation doesn't land mid-submission. |
+| `ADP_ACCESS_TOKEN_SANDBOX` | ADP WorkMarket bearer token, **sandbox** | Same as above but no real-money impact — safe to rotate anytime. |
+| `SARAPLUS_ACCESS_KEY` | SaraPlus SOAP API credential (sent in the request body, not a header) | Rotating breaks sales-data sync until updated. This integration is best-effort/unverified against a live response — see `src/integrations/saraplus-client.ts`. |
+| `SARAPLUS_CONN_ID` | SaraPlus connection identifier | Not strictly secret (an ID, not a key) but stored as a secret for consistency since it's paired with `SARAPLUS_ACCESS_KEY` in every request. |
+
+Non-secret identifiers that differ between ADP sandbox/production and live as plain `wrangler.toml` vars or are passed directly: `ADP_CW_END_POINT(_SANDBOX)`, `ADP_PR_END_POINT(_SANDBOX)`, `ADP_CAMPAIGN_ID(_SANDBOX)`, `ADP_CUSTOMER_RELAY_ID(_SANDBOX)`, `ADP_PAYER_ID(_SANDBOX)`. `ADP_CUSTOM_FIELD_ID` is identical in both environments — confirmed with the user — so it has no sandbox variant.
 
 ## How to rotate
 
@@ -38,11 +43,25 @@ Then:
 3. `wrangler deploy`
 4. BigQuery writes will fail until both halves are updated together — there's no graceful overlap window
 
-**`RESEND_API_KEY` / `SENDGRID_API_KEY`**: generate a new key in the provider's dashboard, revoke the old one, `wrangler secret put`, `wrangler deploy`. No coordination with other secrets needed.
+**`RESEND_API_KEY`**: generate a new key in the provider's dashboard, revoke the old one, `wrangler secret put`, `wrangler deploy`. No coordination with other secrets needed.
+
+**`ADP_ACCESS_TOKEN` / `ADP_ACCESS_TOKEN_SANDBOX`**: generate a new token in the ADP WorkMarket dashboard for the matching environment, `wrangler secret put`, `wrangler deploy`. For the production token, check `/admin/settings` first to confirm no payroll submission is mid-flight, since `adp-client.ts` reads the token fresh on every call with no caching.
+
+**`SARAPLUS_ACCESS_KEY` / `SARAPLUS_CONN_ID`**: rotate via whatever SaraPlus's own account portal provides, `wrangler secret put`, `wrangler deploy`.
+
+## Setup checklist (these don't exist yet — set when ready to test real ADP)
+
+```powershell
+npx wrangler secret put ADP_ACCESS_TOKEN_SANDBOX   # test sandbox first
+npx wrangler secret put ADP_ACCESS_TOKEN           # production, only once sandbox is confirmed working
+npx wrangler secret put SARAPLUS_ACCESS_KEY
+npx wrangler secret put SARAPLUS_CONN_ID
+```
+The non-secret ADP identifiers (endpoint URLs, campaign ID, payer ID, customer relay ID, both sandbox and production) go in `wrangler.toml`'s `[vars]`, not as secrets — see `src/env.d.ts` for the full list of variable names.
 
 ## Recommended cadence
 
-No hard requirement exists today, but a reasonable baseline: rotate `SESSION_SECRET` if there's ever any suspicion of cookie/token compromise (immediate, not scheduled), and rotate API keys (`RESEND_API_KEY`, `SENDGRID_API_KEY`) opportunistically — e.g. annually, or immediately if one is ever exposed (as happened twice during this project's setup — both times caught and rotated the same session).
+No hard requirement exists today, but a reasonable baseline: rotate `SESSION_SECRET` if there's ever any suspicion of cookie/token compromise (immediate, not scheduled), and rotate API keys (`RESEND_API_KEY`, ADP tokens) opportunistically — e.g. annually, or immediately if one is ever exposed (as happened twice during this project's setup — both times caught and rotated the same session).
 
 ## If a secret is ever exposed (pasted in chat, committed, logged, etc.)
 

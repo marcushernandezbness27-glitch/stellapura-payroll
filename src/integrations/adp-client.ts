@@ -26,7 +26,6 @@ interface AdpEndpoints {
   campaignId?: string;
   customerRelayId?: string;
   payerId?: string;
-  customFieldId?: string;
 }
 
 export class AdpPaymentProcessorClient implements PaymentProcessorClient {
@@ -48,7 +47,6 @@ export class AdpPaymentProcessorClient implements PaymentProcessorClient {
         campaignId: this.env.ADP_CAMPAIGN_ID_SANDBOX,
         customerRelayId: this.env.ADP_CUSTOMER_RELAY_ID_SANDBOX,
         payerId: this.env.ADP_PAYER_ID_SANDBOX,
-        customFieldId: this.env.ADP_CUSTOM_FIELD_ID_SANDBOX,
       };
     }
 
@@ -60,7 +58,6 @@ export class AdpPaymentProcessorClient implements PaymentProcessorClient {
       campaignId: this.env.ADP_CAMPAIGN_ID,
       customerRelayId: this.env.ADP_CUSTOMER_RELAY_ID,
       payerId: this.env.ADP_PAYER_ID,
-      customFieldId: this.env.ADP_CUSTOM_FIELD_ID,
     };
   }
 
@@ -95,7 +92,7 @@ export class AdpPaymentProcessorClient implements PaymentProcessorClient {
       profileFieldUpdates: [
         {
           values: [profile.externalAgentId],
-          name: ep.customFieldId ?? "SaraPlus ID",
+          name: this.env.ADP_CUSTOM_FIELD_ID ?? "SaraPlus ID",
         },
       ],
     };
@@ -158,7 +155,7 @@ export class AdpPaymentProcessorClient implements PaymentProcessorClient {
         relayId: ep.customerRelayId,
         relayAccessToken: ep.accessToken,
         payerId: ep.payerId,
-        resourceCustomFieldId: ep.customFieldId ?? "SaraPlus ID",
+        resourceCustomFieldId: this.env.ADP_CUSTOM_FIELD_ID ?? "SaraPlus ID",
         resourceCustomFieldValue: payload.externalAgentId,
       },
     ];
