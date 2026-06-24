@@ -7,6 +7,8 @@ export interface SaleRecord {
   amountCents: number;
   type: "sale" | "cancellation";
   occurredAt: string; // ISO date
+  category?: string; // e.g. "Fiber Internet" — used by rate-table-driven engines, optional for engines that don't need it
+  item?: string; // e.g. "1 Gig"
 }
 
 export interface CRMAgentRecord {
@@ -37,6 +39,12 @@ const STUB_AGENTS: CRMAgentRecord[] = [
   { externalAgentId: "10004", name: "Amara Okafor", email: "amara.okafor@example.com", role: "trainee" },
 ];
 
+const STUB_CATEGORY_ITEMS: { category: string; item: string }[] = [
+  { category: "Fiber Internet", item: "1 Gig" },
+  { category: "Fiber Internet", item: "500Mbps" },
+  { category: "Wireless", item: "Standard" },
+];
+
 export class StubCRMSourceClient implements CRMSourceClient {
   async extractSales(start: Date, end: Date): Promise<SaleRecord[]> {
     const records: SaleRecord[] = [];
@@ -44,12 +52,15 @@ export class StubCRMSourceClient implements CRMSourceClient {
       const count = 3 + Math.floor(seededRandom(agent.externalAgentId + start.toISOString()) * 5);
       for (let i = 0; i < count; i++) {
         const isCancellation = seededRandom(`${agent.externalAgentId}-${i}`) < 0.08;
+        const ci = STUB_CATEGORY_ITEMS[Math.floor(seededRandom(`${agent.externalAgentId}-ci-${i}`) * STUB_CATEGORY_ITEMS.length)] ?? STUB_CATEGORY_ITEMS[0]!;
         records.push({
           externalSaleId: `${agent.externalAgentId}-${start.getTime()}-${i}`,
           externalAgentId: agent.externalAgentId,
           amountCents: 4000 + Math.floor(seededRandom(`${agent.externalAgentId}-amt-${i}`) * 12000),
           type: isCancellation ? "cancellation" : "sale",
           occurredAt: new Date(start.getTime() + i * 86400000).toISOString(),
+          category: ci.category,
+          item: ci.item,
         });
       }
     }

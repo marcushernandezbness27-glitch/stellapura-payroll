@@ -32,6 +32,12 @@ id = "99bdb049985540e3a4a3f23e66f79df1"
 # binding = "FILES"
 # bucket_name = "stellapura-files"
 
+# Thursday 9:00AM Pacific Daylight Time (UTC-7) -> 16:00 UTC. Drifts to
+# 8:00AM Pacific Standard Time in winter — Cron Triggers run in UTC only,
+# no DST-aware option exists.
+[triggers]
+crons = ["0 16 * * 4"]
+
 [[durable_objects.bindings]]
 name = "LOG_ROOM"
 class_name = "LogRoom"

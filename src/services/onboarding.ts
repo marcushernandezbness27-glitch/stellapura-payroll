@@ -38,10 +38,10 @@ export interface OnboardingOutcome {
   reason?: string;
 }
 
-// Stands in for the legacy "forward to ADP, create worker" step — calls the
-// same stubbed payment-processor onboarding check used by payroll submission,
-// so a request that would fail real-world onboarding (the stub's ~10%
-// not-onboarded rate) fails here too, with a reason, instead of always succeeding.
+// Matches the legacy flow exactly: onboarding submits the full profile to
+// ADP's create-worker call (onboardWorker), not a lightweight status check —
+// getOnboardingStatus is reserved for the pre-payment check at submission
+// time, once the agent already has a stored worker_id from this step.
 export async function processOnboardingForm(
   env: Env,
   request: { id: number; email: string },
@@ -57,20 +57,33 @@ export async function processOnboardingForm(
   }
 
   const client = getPaymentProcessorClient(env);
-  const onboarding = await client.getOnboardingStatus(payload.saraplusId.trim());
+  const name = `${payload.firstName} ${payload.lastName}`.trim() || request.email;
+  const onboardResult = await client.onboardWorker({
+    externalAgentId: payload.saraplusId.trim(),
+    firstName: payload.firstName,
+    lastName: payload.lastName,
+    email: request.email,
+    address1: payload.address1,
+    address2: payload.address2,
+    city: payload.city,
+    state: payload.state,
+    zip: payload.zip,
+    country: payload.country,
+    phone: payload.phone,
+  });
 
-  if (!onboarding.onboarded || !onboarding.workerId) {
-    const reason = "Could not be verified with the payment processor — please double-check your SaraPlus ID.";
+  if (!onboardResult.success || !onboardResult.workerId) {
+    const reason = onboardResult.errorReason ?? "Could not be verified with the payment processor — please double-check your SaraPlus ID.";
     await failOnboarding(env, request.id, request.email, payload, reason);
     return { success: false, reason };
   }
 
-  const name = `${payload.firstName} ${payload.lastName}`.trim() || request.email;
   await upsertAgent(env, {
     externalAgentId: payload.saraplusId.trim(),
     name,
     email: request.email,
     role: "trainee", // self-onboarded agents start at the lowest tier; promotions stay manual
+    workerId: onboardResult.workerId,
   });
 
   await setAgentRequestStatus(env, request.id, "done", `Onboarded as agent ${payload.saraplusId.trim()}`);

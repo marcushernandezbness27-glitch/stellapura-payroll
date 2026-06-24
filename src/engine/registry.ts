@@ -1,26 +1,34 @@
 import type { CommissionEngine, EngineInput, EngineOutput } from "./types";
 import { engineV1 } from "./v1";
+import { getActiveEngineVersion, listAllEngineVersions } from "../db/engines";
+import { validateRateTableConfig, buildEngineFromConfig } from "./rate-table-config";
 
-// Admin-selectable version registry. Adding a new version means adding a new
-// pure function here (or, later, an HTTP-calling client with the same
-// CommissionEngine shape for an externally hosted engine) — never editing v1.
-const ENGINES: Record<string, CommissionEngine> = {
+// Built-in engines, always available regardless of what's in D1. Admin-uploaded
+// engines (rate-table configs, validated and activated via /admin/engines)
+// layer on top — a version name here always wins if it collides, since the
+// static set can't be deleted.
+const STATIC_ENGINES: Record<string, CommissionEngine> = {
   v1: engineV1,
 };
 
-export function getEngine(version: string): CommissionEngine {
-  const engine = ENGINES[version];
-  if (!engine) {
-    throw new Error(`Unknown commission engine version: ${version}`);
+export async function getEngine(env: Env, version: string): Promise<CommissionEngine> {
+  if (STATIC_ENGINES[version]) return STATIC_ENGINES[version];
+
+  const row = await getActiveEngineVersion(env, version);
+  if (!row) {
+    throw new Error(`Unknown or inactive commission engine version: ${version}`);
   }
-  return engine;
+  const config = validateRateTableConfig(row.source_code);
+  return buildEngineFromConfig(config);
 }
 
-export async function runEngine(version: string, input: EngineInput): Promise<EngineOutput> {
-  const engine = getEngine(version);
+export async function runEngine(env: Env, version: string, input: EngineInput): Promise<EngineOutput> {
+  const engine = await getEngine(env, version);
   return engine.calculate(input);
 }
 
-export function listEngineVersions(): string[] {
-  return Object.keys(ENGINES);
+export async function listEngineVersions(env: Env): Promise<string[]> {
+  const dbRows = await listAllEngineVersions(env);
+  const activeDbVersions = dbRows.filter((r) => r.status === "active").map((r) => r.version);
+  return [...Object.keys(STATIC_ENGINES), ...activeDbVersions];
 }

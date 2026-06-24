@@ -48,16 +48,17 @@ export async function getAgentByExternalId(env: Env, externalAgentId: string): P
 
 export async function upsertAgent(
   env: Env,
-  agent: { externalAgentId: string; name: string; email: string; role: AgentRole }
+  agent: { externalAgentId: string; name: string; email: string; role: AgentRole; workerId?: string }
 ): Promise<void> {
   await env.DB.prepare(
-    `INSERT INTO agents (external_agent_id, name, email, role, onboarded)
-     VALUES (?, ?, ?, ?, 1)
+    `INSERT INTO agents (external_agent_id, name, email, role, worker_id, onboarded)
+     VALUES (?, ?, ?, ?, ?, 1)
      ON CONFLICT(external_agent_id) DO UPDATE SET
-       name = excluded.name, email = excluded.email, role = excluded.role, onboarded = 1,
+       name = excluded.name, email = excluded.email, role = excluded.role,
+       worker_id = COALESCE(excluded.worker_id, agents.worker_id), onboarded = 1,
        updated_at = datetime('now')`
   )
-    .bind(agent.externalAgentId, agent.name, agent.email, agent.role)
+    .bind(agent.externalAgentId, agent.name, agent.email, agent.role, agent.workerId ?? null)
     .run();
 }
 

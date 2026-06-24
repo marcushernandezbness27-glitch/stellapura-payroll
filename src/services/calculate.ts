@@ -1,5 +1,5 @@
-import { getCRMSourceClient } from "../integrations";
 import { listActiveAgents } from "../db/agents";
+import { syncSalesForPeriod } from "./sync-sales";
 import { getPayroll, transitionPayrollStatus } from "../db/payrolls";
 import { insertPaymentsForPayroll, listPaymentsWithAgentForPayroll } from "../db/payments";
 import { runEngine } from "../engine/registry";
@@ -20,10 +20,9 @@ export async function calculatePayroll(env: Env, payrollId: number, engineVersio
   await broadcastLiveLog(env, payrollId, { level: "info", message: "Calculation started" });
 
   try {
-    await broadcastLiveLog(env, payrollId, { level: "info", message: "Extracting sales data from CRM source..." });
-    const crmClient = getCRMSourceClient(env);
-    const sales = await crmClient.extractSales(new Date(payroll.start_date), new Date(payroll.end_date));
-    await broadcastLiveLog(env, payrollId, { level: "info", message: `Extracted ${sales.length} sale records` });
+    await broadcastLiveLog(env, payrollId, { level: "info", message: "Syncing sales data from CRM source..." });
+    const sales = await syncSalesForPeriod(env, payrollId, new Date(payroll.start_date), new Date(payroll.end_date));
+    await broadcastLiveLog(env, payrollId, { level: "info", message: `Synced ${sales.length} sale records (including any detected cancellations)` });
 
     await broadcastLiveLog(env, payrollId, { level: "info", message: "Loading agent roster..." });
     const agents = await listActiveAgents(env);
@@ -43,7 +42,7 @@ export async function calculatePayroll(env: Env, payrollId: number, engineVersio
     };
 
     await broadcastLiveLog(env, payrollId, { level: "info", message: `Running commission engine ${engineVersion}...` });
-    const output = await runEngine(engineVersion, input);
+    const output = await runEngine(env, engineVersion, input);
 
     for (const warning of output.warnings) {
       await broadcastLiveLog(env, payrollId, { level: "warning", message: warning });
@@ -53,6 +52,7 @@ export async function calculatePayroll(env: Env, payrollId: number, engineVersio
     await transitionPayrollStatus(env, payrollId, "calculated", {
       totalCents: output.summary.totalPayableCents,
       engineVersion,
+      engineInputJson: JSON.stringify(input),
     });
 
     const summaryMessage = `Calculated: ${output.summary.agentCount} agents, $${(output.summary.totalPayableCents / 100).toFixed(2)} total`;

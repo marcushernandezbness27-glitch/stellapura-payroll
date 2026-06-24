@@ -11,6 +11,7 @@ export interface PayrollRow {
   hold_until: string | null;
   hold_reason: string | null;
   engine_version: string | null;
+  engine_input_json: string | null;
   is_active: number;
   created_at: string;
 }
@@ -64,7 +65,7 @@ export async function transitionPayrollStatus(
   env: Env,
   id: number,
   toStatus: PayrollStatus,
-  opts: { failure?: boolean; totalCents?: number; engineVersion?: string } = {}
+  opts: { failure?: boolean; totalCents?: number; engineVersion?: string; engineInputJson?: string } = {}
 ): Promise<void> {
   const payroll = await getPayroll(env, id);
   if (!payroll) throw new Error(`Payroll ${id} not found`);
@@ -80,6 +81,7 @@ export async function transitionPayrollStatus(
        failure = ?,
        total_cents = COALESCE(?, total_cents),
        engine_version = COALESCE(?, engine_version),
+       engine_input_json = COALESCE(?, engine_input_json),
        failure_count = failure_count + ?,
        updated_at = datetime('now')
      WHERE id = ? AND status = ?`
@@ -89,6 +91,7 @@ export async function transitionPayrollStatus(
       opts.failure ? 1 : 0,
       opts.totalCents ?? null,
       opts.engineVersion ?? null,
+      opts.engineInputJson ?? null,
       opts.failure ? 1 : 0,
       id,
       payroll.status

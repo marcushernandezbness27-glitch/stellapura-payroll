@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { PublicLayout } from "../../views/public-layout";
 import { requireAgent } from "../../middleware/require-agent";
-import { listPaymentsForAgent, getAgentLifetimeEarnings } from "../../db/payments";
+import { listPaymentsForAgent, getAgentLifetimeEarnings, getAgentYtdEarnings } from "../../db/payments";
 import type { AgentRow } from "../../db/agents";
 
 const portalDashboard = new Hono<{ Bindings: Env; Variables: { agent: AgentRow } }>();
@@ -17,6 +17,7 @@ portalDashboard.get("/portal", async (c) => {
   const agent = c.get("agent");
   const payments = await listPaymentsForAgent(c.env, agent.id);
   const lifetimeCents = await getAgentLifetimeEarnings(c.env, agent.id);
+  const ytdCents = await getAgentYtdEarnings(c.env, agent.id);
   const lastPayment = payments[0] ?? null;
 
   return c.html(
@@ -29,6 +30,10 @@ portalDashboard.get("/portal", async (c) => {
           <div class="card">
             <h3>Lifetime Earnings</h3>
             <p style="font-size:1.6em; margin:0;">${(lifetimeCents / 100).toFixed(2)}</p>
+          </div>
+          <div class="card">
+            <h3>Year-to-Date</h3>
+            <p style="font-size:1.6em; margin:0;">${(ytdCents / 100).toFixed(2)}</p>
           </div>
           <div class="card">
             <h3>Last Payment</h3>

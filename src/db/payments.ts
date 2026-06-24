@@ -112,6 +112,20 @@ export async function getAgentLifetimeEarnings(env: Env, agentId: number): Promi
   return row?.total ?? 0;
 }
 
+// Scoped strictly to one agent_id, same rule as listPaymentsForAgent — never
+// reuse the admin-facing all-agents YTD query for a portal page.
+export async function getAgentYtdEarnings(env: Env, agentId: number): Promise<number> {
+  const yearStart = `${new Date().getUTCFullYear()}-01-01`;
+  const row = await env.DB.prepare(
+    `SELECT COALESCE(SUM(pay.amount_cents), 0) AS total
+     FROM payments pay JOIN payrolls pr ON pr.id = pay.payroll_id
+     WHERE pay.agent_id = ? AND pay.status = 'paid' AND pr.start_date >= ?`
+  )
+    .bind(agentId, yearStart)
+    .first<{ total: number }>();
+  return row?.total ?? 0;
+}
+
 // When expectedCurrentStatus is given, the UPDATE only applies if the row is
 // still in that status (compare-and-swap via the WHERE clause) — returns
 // whether the write actually happened, so callers can detect a lost race

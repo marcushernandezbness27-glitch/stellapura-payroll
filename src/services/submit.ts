@@ -48,6 +48,7 @@ async function processOnePayment(
 
   const result = await client.submitPayment({
     workerId: onboarding.workerId,
+    externalAgentId: payment.external_agent_id,
     amountCents: payment.amount_cents,
     memo: `Payroll ${payrollId} commission${memoSuffix}`,
   });

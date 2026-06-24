@@ -88,7 +88,7 @@ payroll.get("/:id", async (c) => {
           {p.status === "initiated" && (
             <>
               <select id="engine-version-select">
-                {listEngineVersions().map((v) => (
+                {(await listEngineVersions(c.env)).map((v) => (
                   <option value={v}>{v}</option>
                 ))}
               </select>

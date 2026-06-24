@@ -6,6 +6,9 @@ import adminDashboard from "./routes/admin/dashboard";
 import adminPayroll from "./routes/admin/payroll";
 import adminRequests from "./routes/admin/requests";
 import adminAgents from "./routes/admin/agents";
+import adminEngines from "./routes/admin/engines";
+import adminSettings from "./routes/admin/settings";
+import adminReports from "./routes/admin/reports";
 import oidc from "./routes/oidc";
 import publicSite from "./routes/public/site";
 import publicRegister from "./routes/public/register";
@@ -15,6 +18,7 @@ import portalDashboard from "./routes/portal/dashboard";
 import caseStudy from "./routes/public/case-study";
 import favicon from "./routes/favicon";
 export { LogRoom } from "./durable/log-room";
+import { scheduled } from "./scheduled";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -31,6 +35,9 @@ app.route("/admin", adminDashboard);
 app.route("/admin/payroll", adminPayroll);
 app.route("/admin/requests", adminRequests);
 app.route("/admin/agents", adminAgents);
+app.route("/admin/engines", adminEngines);
+app.route("/admin/settings", adminSettings);
+app.route("/admin/reports", adminReports);
 
 app.get("/health", (c) => c.json({ status: "ok" }));
 
@@ -79,4 +86,7 @@ app.onError(async (err, c) => {
   );
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  scheduled,
+};
