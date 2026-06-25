@@ -2,13 +2,9 @@ import { Hono } from "hono";
 import { setCookie } from "hono/cookie";
 import { Layout } from "../../views/layout";
 import { handleOtpRequest, handleOtpVerify } from "../../services/auth-flow";
+import { isAdminEmail } from "../../db/admin-users";
 
 const auth = new Hono<{ Bindings: Env }>();
-
-function isAllowedAdminEmail(env: Env, email: string): boolean {
-  const allowlist = env.ADMIN_EMAILS.split(",").map((e) => e.trim().toLowerCase());
-  return allowlist.includes(email.trim().toLowerCase());
-}
 
 auth.get("/login", (c) => {
   return c.html(
@@ -28,7 +24,7 @@ auth.post("/login/request-otp", async (c) => {
   const body = await c.req.formData();
   const email = String(body.get("email") ?? "").trim();
 
-  const eligible = isAllowedAdminEmail(c.env, email);
+  const eligible = await isAdminEmail(c.env, email);
 
   if (!eligible) {
     return c.html(
@@ -72,7 +68,7 @@ auth.post("/login/verify", async (c) => {
   const email = String(body.get("email") ?? "").trim();
   const code = String(body.get("code") ?? "").trim();
 
-  const eligible = isAllowedAdminEmail(c.env, email);
+  const eligible = await isAdminEmail(c.env, email);
   const { success, sessionToken } = await handleOtpVerify(c.env, email, code, eligible, "admin");
 
   if (!success || !sessionToken) {

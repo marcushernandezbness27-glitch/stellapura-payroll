@@ -9,8 +9,8 @@ compatibility_flags = ["nodejs_compat"]
 USE_REAL_ADP = "false"
 USE_REAL_SARAPLUS = "false"
 APP_ENV = "development"
-# Comma-separated allowlist — only these emails can request an admin OTP.
-ADMIN_EMAILS = "alexneborachkoupwork@gmail.com"
+# Admin allowlist now lives in the admin_users D1 table (migration 0008),
+# managed via /admin/admins — no longer a wrangler.toml var.
 GCP_PROJECT_ID = "rare-scout-457011-m7"
 WORKER_BASE_URL = "https://stellapura-edge.alexneborachkoupwork.workers.dev"
 GCP_PROJECT_NUMBER = "1030604442535"

@@ -35,6 +35,7 @@ export const Layout: FC<PropsWithChildren<{ title: string; nav?: boolean }>> = (
           <a href="/admin/payroll">Payrolls</a>
           <a href="/admin/requests">Agent Requests</a>
           <a href="/admin/agents">Agents</a>
+          <a href="/admin/admins">Admins</a>
           <a href="/admin/engines">Engines</a>
           <a href="/admin/settings">Settings</a>
           <a href="/admin/reports">Reports</a>
