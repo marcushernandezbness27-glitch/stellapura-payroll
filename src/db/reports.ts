@@ -68,3 +68,52 @@ export async function listCancellationTotals(env: Env, limit = 12): Promise<Canc
     .all<CancellationTotal>();
   return results;
 }
+
+export interface AgentPeriodEarning {
+  payroll_id: number;
+  start_date: string | null;
+  end_date: string | null;
+  amount_cents: number;
+  holdback_new_cents: number;
+}
+
+// Time-series counterpart to listAgentYtdEarnings — one row per payroll
+// period instead of a single point-in-time total, so a trend can be charted.
+export async function listAgentEarningsByPeriod(env: Env, externalAgentId: string, limit = 24): Promise<AgentPeriodEarning[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT pr.id AS payroll_id, pr.start_date, pr.end_date, pay.amount_cents, pay.holdback_new_cents
+     FROM payments pay
+     JOIN payrolls pr ON pr.id = pay.payroll_id
+     JOIN agents a ON a.id = pay.agent_id
+     WHERE a.external_agent_id = ? AND pay.status = 'paid'
+     ORDER BY pr.start_date DESC LIMIT ?`
+  )
+    .bind(externalAgentId, limit)
+    .all<AgentPeriodEarning>();
+  return results;
+}
+
+export interface HoldbackTrendPoint {
+  payroll_id: number;
+  start_date: string | null;
+  holdback_new_cents: number;
+}
+
+// agents.holdback_cents is a snapshot, overwritten each period — the engine
+// pays out the PRIOR period's holdback and withholds a new one (see
+// calculate.ts/setAgentHoldback), so balances do NOT accumulate across
+// periods. Each row's holdback_new_cents IS that period's ending balance;
+// the most recent row should always equal the agent's current holdback_cents.
+export async function listHoldbackTrend(env: Env, externalAgentId: string, limit = 24): Promise<HoldbackTrendPoint[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT pr.id AS payroll_id, pr.start_date, pay.holdback_new_cents
+     FROM payments pay
+     JOIN payrolls pr ON pr.id = pay.payroll_id
+     JOIN agents a ON a.id = pay.agent_id
+     WHERE a.external_agent_id = ? AND pay.status = 'paid'
+     ORDER BY pr.start_date ASC LIMIT ?`
+  )
+    .bind(externalAgentId, limit)
+    .all<HoldbackTrendPoint>();
+  return results;
+}

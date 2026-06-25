@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { PublicLayout } from "../../views/public-layout";
 import { requireAgent } from "../../middleware/require-agent";
 import { listPaymentsForAgent, getAgentLifetimeEarnings, getAgentYtdEarnings } from "../../db/payments";
+import { listHoldbackTrend } from "../../db/reports";
 import type { AgentRow } from "../../db/agents";
 
 const portalDashboard = new Hono<{ Bindings: Env; Variables: { agent: AgentRow } }>();
@@ -18,6 +19,7 @@ portalDashboard.get("/portal", async (c) => {
   const payments = await listPaymentsForAgent(c.env, agent.id);
   const lifetimeCents = await getAgentLifetimeEarnings(c.env, agent.id);
   const ytdCents = await getAgentYtdEarnings(c.env, agent.id);
+  const holdbackTrend = await listHoldbackTrend(c.env, agent.external_agent_id);
   const lastPayment = payments[0] ?? null;
 
   return c.html(
@@ -66,6 +68,30 @@ portalDashboard.get("/portal", async (c) => {
                   <td style="padding:8px;">{p.start_date} → {p.end_date}</td>
                   <td style="padding:8px;">${(p.amount_cents / 100).toFixed(2)}</td>
                   <td style="padding:8px;">${(p.holdback_new_cents / 100).toFixed(2)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </section>
+
+      <section class="section">
+        <h2>Holdback Balance by Period</h2>
+        <table style="width:100%; border-collapse:collapse;">
+          <thead>
+            <tr style="text-align:left; border-bottom:2px solid #eee;">
+              <th style="padding:8px;">Period Start</th>
+              <th style="padding:8px;">Holdback Balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {holdbackTrend.length === 0 ? (
+              <tr><td colspan={2} style="padding:8px;">No history yet</td></tr>
+            ) : (
+              holdbackTrend.map((h) => (
+                <tr style="border-bottom:1px solid #eee;">
+                  <td style="padding:8px;">{h.start_date}</td>
+                  <td style="padding:8px;">${(h.holdback_new_cents / 100).toFixed(2)}</td>
                 </tr>
               ))
             )}
