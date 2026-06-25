@@ -152,9 +152,12 @@ export class AdpPaymentProcessorClient implements PaymentProcessorClient {
           reference: " ",
         },
         submitPayments: "true",
-        relayId: ep.customerRelayId,
+        // Legacy Python sent these as ints (json.dumps renders 5585, not "5585").
+        // Our env vars are always strings — coerce here so ADP's schema
+        // validation sees numbers, not quoted strings.
+        relayId: Number(ep.customerRelayId),
         relayAccessToken: ep.accessToken,
-        payerId: ep.payerId,
+        payerId: Number(ep.payerId),
         resourceCustomFieldId: this.env.ADP_CUSTOM_FIELD_ID ?? "SaraPlus ID",
         resourceCustomFieldValue: payload.externalAgentId,
       },
