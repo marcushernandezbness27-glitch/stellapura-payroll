@@ -22,10 +22,15 @@ export const engineV1: CommissionEngine = {
 
     for (const sale of input.sales) {
       const bucket = salesByAgent.get(sale.externalAgentId) ?? { productionCents: 0, cancellationsCents: 0 };
+      // amountCents is optional (real SaraPlus data has none — see
+      // rate-table-config.ts) — v1 is a percentage-of-amount placeholder that
+      // is fundamentally incompatible with that data; defaulting to 0 here
+      // just avoids a crash, not a meaningful commission for real sales.
+      const amountCents = sale.amountCents ?? 0;
       if (sale.type === "cancellation") {
-        bucket.cancellationsCents += sale.amountCents;
+        bucket.cancellationsCents += amountCents;
       } else {
-        bucket.productionCents += sale.amountCents;
+        bucket.productionCents += amountCents;
       }
       salesByAgent.set(sale.externalAgentId, bucket);
     }

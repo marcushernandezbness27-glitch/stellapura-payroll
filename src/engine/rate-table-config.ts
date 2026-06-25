@@ -120,11 +120,16 @@ export function buildEngineFromConfig(config: RateTableConfig): CommissionEngine
         const role = roleByAgent.get(sale.externalAgentId);
         if (!role) continue; // sale from an agent not in the active roster — not an error, just unattributable
 
-        const signedAmount = sale.type === "cancellation" ? -sale.amountCents : sale.amountCents;
+        // amountCents is optional — real SaraPlus data carries no dollar amount,
+        // only service metadata (category/item). Production/cancellation totals
+        // are reporting-only figures, so they're simply 0 when absent rather
+        // than blocking the rate-table lookup that drives the actual commission.
+        const saleAmountCents = sale.amountCents ?? 0;
+        const signedAmount = sale.type === "cancellation" ? -saleAmountCents : saleAmountCents;
         if (sale.type === "cancellation") {
-          cancellationsByAgent.set(sale.externalAgentId, (cancellationsByAgent.get(sale.externalAgentId) ?? 0) + sale.amountCents);
+          cancellationsByAgent.set(sale.externalAgentId, (cancellationsByAgent.get(sale.externalAgentId) ?? 0) + saleAmountCents);
         } else {
-          productionByAgent.set(sale.externalAgentId, (productionByAgent.get(sale.externalAgentId) ?? 0) + sale.amountCents);
+          productionByAgent.set(sale.externalAgentId, (productionByAgent.get(sale.externalAgentId) ?? 0) + saleAmountCents);
         }
 
         const tableRow = findRateTableRow(config.rateTable, sale.category, sale.item);
@@ -133,6 +138,8 @@ export function buildEngineFromConfig(config: RateTableConfig): CommissionEngine
           const flatRate = tableRow.ratesByRole[role]!;
           commissionCents = sale.type === "cancellation" ? -flatRate : flatRate;
         } else {
+          // No matching rate-table row and no sale amount to apply a fraction
+          // to (the real-data case) — nothing to pay for this line.
           const fraction = config.defaultRatesByRole[role] ?? 0;
           commissionCents = Math.round(signedAmount * fraction);
         }

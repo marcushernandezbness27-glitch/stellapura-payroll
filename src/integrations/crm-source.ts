@@ -4,7 +4,11 @@
 export interface SaleRecord {
   externalSaleId: string;
   externalAgentId: string;
-  amountCents: number;
+  // Optional — confirmed against a real SaraPlus response that the source
+  // data carries no dollar amount at all, only service metadata (category/item).
+  // Real commission is purely a rate-table lookup; amountCents only matters
+  // for engines using a percentage-of-sale fallback (the stub, mainly).
+  amountCents?: number;
   type: "sale" | "cancellation";
   occurredAt: string; // ISO date
   category?: string; // e.g. "Fiber Internet" — used by rate-table-driven engines, optional for engines that don't need it

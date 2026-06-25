@@ -28,7 +28,7 @@ export function classifySaleChange(existing: ExistingSaleSnapshot | undefined, s
   if (!existing) {
     return { isNew: true, isChanged: false };
   }
-  const isChanged = existing.amount_cents !== sale.amountCents || existing.type !== sale.type;
+  const isChanged = existing.amount_cents !== (sale.amountCents ?? 0) || existing.type !== sale.type;
   return { isNew: false, isChanged };
 }
 
@@ -62,7 +62,7 @@ export async function upsertSaleRecord(
     .bind(
       sale.externalSaleId,
       sale.externalAgentId,
-      sale.amountCents,
+      sale.amountCents ?? 0,
       sale.type,
       sale.occurredAt,
       JSON.stringify(sale),
