@@ -15,6 +15,23 @@ export interface UpsertResult {
   isChanged: boolean;
 }
 
+export interface ExistingSaleSnapshot {
+  amount_cents: number;
+  type: string;
+}
+
+// Pure classification rule, extracted so it's unit-testable without D1 —
+// a record is "new" if we've never seen this external_sale_id before,
+// "changed" if its amount or type differs from what we last stored, and
+// otherwise unchanged.
+export function classifySaleChange(existing: ExistingSaleSnapshot | undefined, sale: SaleRecord): UpsertResult {
+  if (!existing) {
+    return { isNew: true, isChanged: false };
+  }
+  const isChanged = existing.amount_cents !== sale.amountCents || existing.type !== sale.type;
+  return { isNew: false, isChanged };
+}
+
 // Upserts by external_sale_id and reports whether this is a brand-new record
 // or one whose amount/type changed from what we last stored — the caller uses
 // this to tally sales_fetch_log counts.
@@ -27,7 +44,7 @@ export async function upsertSaleRecord(
     "SELECT amount_cents, type FROM sales_history WHERE external_sale_id = ?"
   )
     .bind(sale.externalSaleId)
-    .first<{ amount_cents: number; type: string }>();
+    .first<ExistingSaleSnapshot>();
 
   await env.DB.prepare(
     `INSERT INTO sales_history
@@ -54,11 +71,7 @@ export async function upsertSaleRecord(
     )
     .run();
 
-  if (!existing) {
-    return { isNew: true, isChanged: false };
-  }
-  const isChanged = existing.amount_cents !== sale.amountCents || existing.type !== sale.type;
-  return { isNew: false, isChanged };
+  return classifySaleChange(existing ?? undefined, sale);
 }
 
 // Sales previously stored as active (not yet cancelled) that are absent from

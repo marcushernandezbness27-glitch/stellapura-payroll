@@ -3,16 +3,59 @@ import { validateRateTableConfig, buildEngineFromConfig } from "../engine/rate-t
 import { engineV1 } from "../engine/v1";
 import type { EngineInput, EngineOutput } from "../engine/types";
 
+export interface AmountDiff {
+  externalAgentId: string;
+  baselineAmountCents: number;
+  candidateAmountCents: number;
+}
+
 interface FixtureResult {
   label: string;
   error?: string;
-  diffs?: { externalAgentId: string; baselineAmountCents: number; candidateAmountCents: number }[];
+  diffs?: AmountDiff[];
 }
 
 interface ValidationReport {
   ok: boolean;
   errors: string[];
   fixtureResults: FixtureResult[];
+}
+
+// Pure structural check, extracted so it's unit-testable without D1 — an
+// uploaded engine that throws or returns the wrong shape fails validation
+// regardless of whether the dollar amounts would otherwise look reasonable.
+export function isValidEngineOutputShape(candidate: unknown): candidate is EngineOutput {
+  if (!candidate || typeof candidate !== "object") return false;
+  const c = candidate as Partial<EngineOutput>;
+  return Array.isArray(c.agentCommissions) && Boolean(c.summary) && Array.isArray(c.warnings);
+}
+
+// Pure diff, extracted so it's unit-testable without D1 — per-agent amount
+// differences between a candidate engine's output and the stored baseline.
+// Business-correctness judgment (are these diffs expected) stays the admin's
+// call; this only computes what differs.
+export function diffAgentCommissions(candidate: EngineOutput, baseline: EngineOutput): AmountDiff[] {
+  const baselineByAgent = new Map(baseline.agentCommissions.map((a) => [a.externalAgentId, a.amountCents]));
+  const candidateByAgent = new Map(candidate.agentCommissions.map((a) => [a.externalAgentId, a.amountCents]));
+
+  const diffs: AmountDiff[] = candidate.agentCommissions
+    .filter((a) => baselineByAgent.get(a.externalAgentId) !== a.amountCents)
+    .map((a) => ({
+      externalAgentId: a.externalAgentId,
+      baselineAmountCents: baselineByAgent.get(a.externalAgentId) ?? 0,
+      candidateAmountCents: a.amountCents,
+    }));
+
+  // An agent paid in the baseline but entirely absent from the candidate's
+  // output is a regression too — silently dropping someone from payroll is
+  // exactly the kind of diff this report exists to surface.
+  for (const [externalAgentId, baselineAmountCents] of baselineByAgent) {
+    if (!candidateByAgent.has(externalAgentId)) {
+      diffs.push({ externalAgentId, baselineAmountCents, candidateAmountCents: 0 });
+    }
+  }
+
+  return diffs;
 }
 
 // Ensures there's at least one fixture to validate against, defaulting to a
@@ -70,26 +113,13 @@ export async function validateUploadedEngine(env: Env, engineId: number): Promis
       const baseline: EngineOutput = JSON.parse(fixture.baseline_output_json);
       const candidate = await engine.calculate(input);
 
-      if (
-        !candidate ||
-        !Array.isArray(candidate.agentCommissions) ||
-        !candidate.summary ||
-        !Array.isArray(candidate.warnings)
-      ) {
+      if (!isValidEngineOutputShape(candidate)) {
         fixtureResults.push({ label: fixture.label, error: "Output missing required shape (agentCommissions/summary/warnings)" });
         errors.push(`Fixture "${fixture.label}": output shape invalid`);
         continue;
       }
 
-      const baselineByAgent = new Map(baseline.agentCommissions.map((a) => [a.externalAgentId, a.amountCents]));
-      const diffs = candidate.agentCommissions
-        .filter((a) => baselineByAgent.get(a.externalAgentId) !== a.amountCents)
-        .map((a) => ({
-          externalAgentId: a.externalAgentId,
-          baselineAmountCents: baselineByAgent.get(a.externalAgentId) ?? 0,
-          candidateAmountCents: a.amountCents,
-        }));
-
+      const diffs = diffAgentCommissions(candidate, baseline);
       fixtureResults.push({ label: fixture.label, diffs });
     } catch (err) {
       fixtureResults.push({ label: fixture.label, error: (err as Error).message });
