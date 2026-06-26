@@ -221,4 +221,21 @@ describe("extractServiceSales", () => {
     const sales = extractServiceSales(orderBlock, upgradeOrderInfo, "A1");
     expect(sales[0]).toMatchObject({ category: "Wireless", item: "Wireless Upgrade" });
   });
+
+  it("emits an additional bonus sale for an Extra/Elite data plan, alongside the base line sale", () => {
+    const orderBlock = `
+      <WirelessInfo orderNumber="99-888" componentCode="WRLS-COMP-NEW" currentStatus="Active" cancelDate="">
+        <LineInfo>
+          <Line tn="4444444444" isBYOD="0" dataPlanName="AT&amp;T Extra 2.0" />
+          <Line tn="5555555555" isBYOD="0" dataPlanName="AT&amp;T Premium Elite" />
+          <Line tn="6666666666" isBYOD="0" dataPlanName="AT&amp;T Value 2.0" />
+        </LineInfo>
+      </WirelessInfo>
+    `;
+    const sales = extractServiceSales(orderBlock, orderInfo, "A1");
+    // 3 base line sales + 2 bonus sales (Extra + Elite) — the Value plan has no bonus.
+    expect(sales).toHaveLength(5);
+    expect(sales.filter((s) => s.item === "Installment Plan Unlimited Extra")).toHaveLength(1);
+    expect(sales.filter((s) => s.item === "Installment Plan Unlimited Elite")).toHaveLength(1);
+  });
 });

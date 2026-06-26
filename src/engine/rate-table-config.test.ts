@@ -78,7 +78,7 @@ describe("buildEngineFromConfig — seller-only behavior", () => {
     const config = baseConfig();
     const engine = buildEngineFromConfig(config);
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "A1", amountCents: 10000, type: "sale", occurredAt: "2026-06-02" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "A1", amountCents: 10000, type: "sale", occurredAt: "2024-01-01" }],
       agentRoster: [{ externalAgentId: "A1", role: "senior_associate", holdbackPriorCents: 0 }],
     });
 
@@ -92,7 +92,7 @@ describe("buildEngineFromConfig — seller-only behavior", () => {
     const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
     const engine = buildEngineFromConfig(config);
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "A1", amountCents: 99999, type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "A1", amountCents: 99999, type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
       agentRoster: [{ externalAgentId: "A1", role: "senior_associate", holdbackPriorCents: 0 }],
     });
 
@@ -106,7 +106,7 @@ describe("buildEngineFromConfig — seller-only behavior", () => {
     const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
     const engine = buildEngineFromConfig(config);
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "A1", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "A1", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
       agentRoster: [{ externalAgentId: "A1", role: "trainee", holdbackPriorCents: 0 }],
     });
 
@@ -130,7 +130,7 @@ describe("buildEngineFromConfig — leadership chain walk", () => {
     const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
     const engine = buildEngineFromConfig(config);
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
       agentRoster: chainRoster(),
     });
 
@@ -153,7 +153,7 @@ describe("buildEngineFromConfig — leadership chain walk", () => {
       { externalAgentId: "MP2", role: "managing_partner", holdbackPriorCents: 0 },
     ];
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
       agentRoster: roster,
     });
 
@@ -169,7 +169,7 @@ describe("buildEngineFromConfig — leadership chain walk", () => {
     const config = baseConfig({ rateTable: [nonFiberRow] });
     const engine = buildEngineFromConfig(config);
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Wireless", item: "Line" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2024-01-01", category: "Wireless", item: "Line" }],
       agentRoster: chainRoster(),
     });
 
@@ -186,7 +186,7 @@ describe("buildEngineFromConfig — leadership chain walk", () => {
     // Chain: trainee -> jr_associate -> MP. No Associate, no SeniorAssociate
     // anywhere — both their overrides should fall to the MP.
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
       agentRoster: chainRoster(),
     });
 
@@ -205,7 +205,7 @@ describe("buildEngineFromConfig — leadership chain walk", () => {
       { externalAgentId: "MP1", role: "managing_partner", holdbackPriorCents: 0 },
     ];
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
       agentRoster: roster,
     });
 
@@ -226,7 +226,7 @@ describe("buildEngineFromConfig — leadership chain walk", () => {
       { externalAgentId: "MP1", role: "managing_partner", holdbackPriorCents: 0 },
     ];
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
       agentRoster: roster,
     });
 
@@ -252,7 +252,7 @@ describe("buildEngineFromConfig — leadership chain walk", () => {
       { externalAgentId: "L4", role: "senior_associate", holdbackPriorCents: 0 },
     ];
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
       agentRoster: roster,
     });
 
@@ -282,7 +282,7 @@ describe("buildEngineFromConfig — MP override splits with generation awareness
       { externalAgentId: "R1", role: "trainee", holdbackPriorCents: 0 },
     ];
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
       agentRoster: roster,
     });
 
@@ -310,7 +310,7 @@ describe("buildEngineFromConfig — MP override splits with generation awareness
       { externalAgentId: "R2", role: "trainee", holdbackPriorCents: 0 },
     ];
     const input = baseInput({
-      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
       agentRoster: roster,
     });
 
@@ -323,5 +323,77 @@ describe("buildEngineFromConfig — MP override splits with generation awareness
     const total = (r1?.amountCents ?? 0) + (r1?.holdbackNewCents ?? 0) + (r2?.amountCents ?? 0) + (r2?.holdbackNewCents ?? 0);
     expect(total).toBe(10000);
     expect(mpShare).toBeUndefined(); // MP keeps nothing — fully split
+  });
+});
+
+describe("buildEngineFromConfig — $5 Top Up bonus", () => {
+  function chainRoster(): AgentRosterEntry[] {
+    return [
+      { externalAgentId: "SELLER", role: "trainee", holdbackPriorCents: 0, leaderExternalAgentId: "MP1" },
+      { externalAgentId: "MP1", role: "managing_partner", holdbackPriorCents: 0 },
+    ];
+  }
+
+  it("pays the MP a $5 bonus on a Fiber 1 Gig sale dated on/after the cutoff", async () => {
+    const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
+    const engine = buildEngineFromConfig(config);
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      agentRoster: chainRoster(),
+    });
+
+    const output = await engine.calculate(input);
+    const mp = output.agentCommissions.find((a) => a.externalAgentId === "MP1");
+
+    // gross = mpOverride (10000) + missing-leader Jr/Associate/Senior (1500 each = 4500) + $5 top up (500) = 15000
+    expect(mp?.amountCents).toBe(Math.round(15000 * 0.9));
+  });
+
+  it("does not pay the bonus for a sale dated before the cutoff", async () => {
+    const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
+    const engine = buildEngineFromConfig(config);
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2025-01-01", category: "Fiber Internet", item: "1 Gig" }],
+      agentRoster: chainRoster(),
+    });
+
+    const output = await engine.calculate(input);
+    const mp = output.agentCommissions.find((a) => a.externalAgentId === "MP1");
+
+    // gross = mpOverride (10000) + missing-leader (4500), no +500 top up
+    expect(mp?.amountCents).toBe(Math.round(14500 * 0.9));
+  });
+
+  it("does not pay the bonus for a non-Fiber-1-Gig sale", async () => {
+    const config = baseConfig({ rateTable: [{ ...FIBER_1GIG_ROW, category: "Fiber Internet", item: "500Mbps" }] });
+    const engine = buildEngineFromConfig(config);
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "500Mbps" }],
+      agentRoster: chainRoster(),
+    });
+
+    const output = await engine.calculate(input);
+    const mp = output.agentCommissions.find((a) => a.externalAgentId === "MP1");
+
+    expect(mp?.amountCents).toBe(Math.round(14500 * 0.9)); // no +500
+  });
+
+  it("does not pay the bonus when the seller is a SeniorAssociate, not Trainee/JrAssociate", async () => {
+    const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
+    const engine = buildEngineFromConfig(config);
+    const roster: AgentRosterEntry[] = [
+      { externalAgentId: "SELLER", role: "senior_associate", holdbackPriorCents: 0, leaderExternalAgentId: "MP1" },
+      { externalAgentId: "MP1", role: "managing_partner", holdbackPriorCents: 0 },
+    ];
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      agentRoster: roster,
+    });
+
+    const output = await engine.calculate(input);
+    const mp = output.agentCommissions.find((a) => a.externalAgentId === "MP1");
+
+    // mpOverride (10000) only — SeniorAssociate seller means no missing-leader gap (chain has it) and no top up.
+    expect(mp?.amountCents).toBe(Math.round(10000 * 0.9));
   });
 });

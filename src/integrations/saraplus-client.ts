@@ -255,14 +255,35 @@ function extractServiceSales(orderBlock: string, orderInfo: Record<string, strin
         item = "Installment Plan Gross Add";
       }
 
+      const lineSaleId = line.tn ? `${baseOrderNumber}-${line.tn}` : wireless.orderNumber || `${baseOrderNumber}-wireless`;
       sales.push({
-        externalSaleId: line.tn ? `${baseOrderNumber}-${line.tn}` : wireless.orderNumber || `${baseOrderNumber}-wireless`,
+        externalSaleId: lineSaleId,
         externalAgentId,
         type: wirelessCancelled ? "cancellation" : "sale",
         occurredAt,
         category: "Wireless",
         item,
       });
+
+      // Plan bonuses are separate, additional commission lines on top of the
+      // base Gross Add/Upgrade/BYOD pay — reusing the existing rate-table
+      // categories ("Wireless"/"Installment Plan Unlimited Extra"|"...Elite")
+      // rather than a special-cased amount, so no engine change is needed.
+      const planName = (line.dataPlanName ?? "").toUpperCase();
+      let bonusItem: string | null = null;
+      if (planName.includes("EXTRA")) bonusItem = "Installment Plan Unlimited Extra";
+      else if (/ELITE|PREM/.test(planName)) bonusItem = "Installment Plan Unlimited Elite";
+
+      if (bonusItem) {
+        sales.push({
+          externalSaleId: `${lineSaleId}-bonus`,
+          externalAgentId,
+          type: wirelessCancelled ? "cancellation" : "sale",
+          occurredAt,
+          category: "Wireless",
+          item: bonusItem,
+        });
+      }
     }
   }
 

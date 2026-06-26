@@ -74,6 +74,14 @@ const ROLE_DEPTH: Record<AgentRole, number> = {
 
 const SPLIT_TYPES: MpSplitType[] = ["MP_BASE", "MP_2G", "MP_3G", "MP_4G", "MP_ANY", "MP_MISSING_LEADER"];
 
+// $5 "Top Up" bonus — a fixed historical business rule from the real
+// engine, not data the admin tunes via the rate table. Paid to the MP on
+// top of their normal override, only for Fiber 1 Gig sales by a
+// Trainee/JrAssociate seller with an MP override actually paid, dated on
+// or after this cutoff.
+const TOP_UP_START_DATE = "2025-08-23";
+const TOP_UP_AMOUNT_CENTS = 500;
+
 export function validateRateTableConfig(json: string): RateTableConfig {
   let parsed: unknown;
   try {
@@ -282,12 +290,14 @@ export function buildEngineFromConfig(config: RateTableConfig): CommissionEngine
         const chain = buildChain(rosterByExternalId, sale.externalAgentId);
         let mpGenIndex = 0;
         let firstMpId: string | undefined; // missing-leader fallback always targets the FIRST MP, regardless of generation
+        let mpOverridePaid = false;
 
         // Each MP's own override-split rules are looked up against THAT MP's
         // own id — a chain with two MPs can have different split recipients
         // configured per generation, not one shared lookup.
         function payMp(mpId: string, amount: number, splitType: MpSplitType) {
           if (amount === 0) return;
+          mpOverridePaid = true;
           const shares = applyOverrideSplits(config, mpId, amount, sale.category, sale.item, splitType);
           for (const share of shares) {
             if (share.externalAgentId === mpId) {
@@ -341,6 +351,20 @@ export function buildEngineFromConfig(config: RateTableConfig): CommissionEngine
           if (sellerRole === "jr_associate" && !chain.slice(1).some((c) => c.role === "jr_associate")) {
             payMp(firstMpId, (tableRow.jrAssociateOverride ?? 0) * sign, "MP_MISSING_LEADER");
           }
+        }
+
+        // $5 Top Up bonus — Fiber 1 Gig sales by a Trainee/JrAssociate
+        // seller, only once an MP override actually paid on this same sale,
+        // dated on/after the fixed historical cutoff.
+        if (
+          firstMpId &&
+          mpOverridePaid &&
+          sale.category === "Fiber Internet" &&
+          sale.item === "1 Gig" &&
+          (chain[0]!.role === "trainee" || chain[0]!.role === "jr_associate") &&
+          sale.occurredAt >= TOP_UP_START_DATE
+        ) {
+          addTo(grossByAgent, firstMpId, TOP_UP_AMOUNT_CENTS * sign);
         }
       }
 
