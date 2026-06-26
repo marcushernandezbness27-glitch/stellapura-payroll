@@ -8,6 +8,7 @@ export interface SalesHistoryRow {
   type: "sale" | "cancellation";
   occurred_at: string;
   is_cancelled: number;
+  is_eligible: number;
 }
 
 export interface UpsertResult {
@@ -18,43 +19,52 @@ export interface UpsertResult {
 export interface ExistingSaleSnapshot {
   amount_cents: number;
   type: string;
+  is_eligible: number;
 }
 
 // Pure classification rule, extracted so it's unit-testable without D1 —
 // a record is "new" if we've never seen this external_sale_id before,
-// "changed" if its amount or type differs from what we last stored, and
-// otherwise unchanged.
+// "changed" if its amount/type/eligibility differs from what we last
+// stored, and otherwise unchanged. Eligibility flipping (e.g. Pending ->
+// Active, or simply crossing the cutoff date as time passes) must count as
+// a change — that's the entire mechanism by which a Pending sale that pays
+// nothing today gets re-fed and actually paid once it becomes eligible.
 export function classifySaleChange(existing: ExistingSaleSnapshot | undefined, sale: SaleRecord): UpsertResult {
   if (!existing) {
     return { isNew: true, isChanged: false };
   }
-  const isChanged = existing.amount_cents !== (sale.amountCents ?? 0) || existing.type !== sale.type;
+  const incomingEligible = sale.eligible ?? true;
+  const isChanged =
+    existing.amount_cents !== (sale.amountCents ?? 0) ||
+    existing.type !== sale.type ||
+    Boolean(existing.is_eligible) !== incomingEligible;
   return { isNew: false, isChanged };
 }
 
 // Upserts by external_sale_id and reports whether this is a brand-new record
-// or one whose amount/type changed from what we last stored — the caller uses
-// this to tally sales_fetch_log counts.
+// or one whose amount/type/eligibility changed from what we last stored —
+// the caller uses this to tally sales_fetch_log counts.
 export async function upsertSaleRecord(
   env: Env,
   sale: SaleRecord,
   payrollId: number
 ): Promise<UpsertResult> {
   const existing = await env.DB.prepare(
-    "SELECT amount_cents, type FROM sales_history WHERE external_sale_id = ?"
+    "SELECT amount_cents, type, is_eligible FROM sales_history WHERE external_sale_id = ?"
   )
     .bind(sale.externalSaleId)
     .first<ExistingSaleSnapshot>();
 
   await env.DB.prepare(
     `INSERT INTO sales_history
-       (external_sale_id, external_agent_id, amount_cents, type, occurred_at, raw_payload, first_seen_payroll_id, last_seen_payroll_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       (external_sale_id, external_agent_id, amount_cents, type, occurred_at, raw_payload, is_eligible, first_seen_payroll_id, last_seen_payroll_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(external_sale_id) DO UPDATE SET
        amount_cents = excluded.amount_cents,
        type = excluded.type,
        occurred_at = excluded.occurred_at,
        raw_payload = excluded.raw_payload,
+       is_eligible = excluded.is_eligible,
        last_seen_payroll_id = excluded.last_seen_payroll_id,
        is_cancelled = CASE WHEN excluded.type = 'cancellation' THEN 1 ELSE is_cancelled END,
        updated_at = datetime('now')`
@@ -66,6 +76,7 @@ export async function upsertSaleRecord(
       sale.type,
       sale.occurredAt,
       JSON.stringify(sale),
+      sale.eligible ?? true ? 1 : 0,
       payrollId,
       payrollId
     )

@@ -13,6 +13,8 @@ const {
   applyOpusBasicOverride,
   isFiberToFiber,
   extractServiceSales,
+  computeCutoffDate,
+  isEligible,
 } = __test;
 
 describe("deriveExternalAgentId", () => {
@@ -237,5 +239,86 @@ describe("extractServiceSales", () => {
     expect(sales).toHaveLength(5);
     expect(sales.filter((s) => s.item === "Installment Plan Unlimited Extra")).toHaveLength(1);
     expect(sales.filter((s) => s.item === "Installment Plan Unlimited Elite")).toHaveLength(1);
+  });
+
+  it("marks an Active service with no install/active date on file as ineligible", () => {
+    const orderBlock = `<InternetInfo orderNumber="99-999" speed="1000" currentStatus="Active" cancelDate="" />`;
+    const sales = extractServiceSales(orderBlock, orderInfo, "A1");
+    expect(sales[0]?.eligible).toBe(false);
+  });
+
+  it("marks an Active service installed well before the cutoff as eligible", () => {
+    const orderBlock = `<InternetInfo orderNumber="99-1010" speed="1000" currentStatus="Active" installDate="1/1/2024" cancelDate="" />`;
+    const sales = extractServiceSales(orderBlock, orderInfo, "A1");
+    expect(sales[0]?.eligible).toBe(true);
+  });
+
+  it("marks a Pending (not yet Active) service as ineligible even with an install date on file", () => {
+    const orderBlock = `<InternetInfo orderNumber="99-1111" speed="1000" currentStatus="Scheduled" installDate="1/1/2024" cancelDate="" />`;
+    const sales = extractServiceSales(orderBlock, orderInfo, "A1");
+    expect(sales[0]?.eligible).toBe(false);
+  });
+
+  it("marks a cancellation as eligible regardless of status/date (the reversal must always process)", () => {
+    const orderBlock = `<InternetInfo orderNumber="99-1212" speed="1000" currentStatus="Disco" cancelDate="1/1/2026" />`;
+    const sales = extractServiceSales(orderBlock, orderInfo, "A1");
+    expect(sales[0]?.eligible).toBe(true);
+    expect(sales[0]?.type).toBe("cancellation");
+  });
+
+  it("uses Line-level status and activeDate for Wireless eligibility, not the order-level status", () => {
+    const orderBlock = `
+      <WirelessInfo orderNumber="99-1313" componentCode="WRLS-COMP-NEW" currentStatus="Active" cancelDate="">
+        <LineInfo>
+          <Line tn="7777777777" isBYOD="0" status="Active" activeDate="1/1/2024" />
+          <Line tn="8888888888" isBYOD="0" status="Pending" activeDate="1/1/2024" />
+        </LineInfo>
+      </WirelessInfo>
+    `;
+    const sales = extractServiceSales(orderBlock, orderInfo, "A1");
+    const line1 = sales.find((s) => s.externalSaleId === "SPM000001-7777777777");
+    const line2 = sales.find((s) => s.externalSaleId === "SPM000001-8888888888");
+    expect(line1?.eligible).toBe(true);
+    expect(line2?.eligible).toBe(false);
+  });
+});
+
+describe("computeCutoffDate", () => {
+  it("always returns a Thursday", () => {
+    const cutoff = computeCutoffDate(new Date(Date.UTC(2026, 5, 27))); // Sat
+    expect(cutoff.getUTCDay()).toBe(4);
+  });
+
+  it("returns a date 7-13 days before today (the two-Thursdays-prior window)", () => {
+    const today = new Date(Date.UTC(2026, 5, 27));
+    const cutoff = computeCutoffDate(today);
+    const daysBack = (today.getTime() - cutoff.getTime()) / 86_400_000;
+    expect(daysBack).toBeGreaterThanOrEqual(7);
+    expect(daysBack).toBeLessThanOrEqual(13);
+  });
+
+  it("includes today itself as the first Thursday when today is a Thursday", () => {
+    // Find the next Thursday from an arbitrary date, then verify the cutoff
+    // for that day is exactly 7 days earlier (today counts as the 1st Thursday).
+    const probe = new Date(Date.UTC(2026, 5, 27));
+    while (probe.getUTCDay() !== 4) probe.setUTCDate(probe.getUTCDate() + 1);
+    const cutoff = computeCutoffDate(probe);
+    expect((probe.getTime() - cutoff.getTime()) / 86_400_000).toBe(7);
+  });
+});
+
+describe("isEligible", () => {
+  const cutoff = new Date(Date.UTC(2026, 5, 18));
+
+  it("is false when status isn't active, regardless of date", () => {
+    expect(isEligible(false, ["1/1/2024"], cutoff)).toBe(false);
+  });
+
+  it("is false when active but no date is on/before the cutoff", () => {
+    expect(isEligible(true, [undefined, "6/25/2026"], cutoff)).toBe(false);
+  });
+
+  it("is true when active and at least one date is on/before the cutoff", () => {
+    expect(isEligible(true, [undefined, "6/18/2026"], cutoff)).toBe(true);
   });
 });

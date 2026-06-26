@@ -482,3 +482,29 @@ describe("buildEngineFromConfig — holdback fund balance (capped at $1,000, not
     expect(a1?.holdbackNewCents).toBe(1000 - 17000); // negative balance — a fund "debt" future periods rebuild
   });
 });
+
+describe("buildEngineFromConfig — eligibility gating", () => {
+  it("pays nothing for a sale explicitly marked ineligible", async () => {
+    const config = baseConfig({ rateTable: [{ ...FIBER_1GIG_ROW, allowNonMpOverrides: false }] });
+    const engine = buildEngineFromConfig(config);
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "A1", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig", eligible: false }],
+      agentRoster: [{ externalAgentId: "A1", role: "senior_associate", holdbackPriorCents: 0 }],
+    });
+
+    const output = await engine.calculate(input);
+    expect(output.agentCommissions).toHaveLength(0);
+  });
+
+  it("pays normally when eligible is true or omitted", async () => {
+    const config = baseConfig({ rateTable: [{ ...FIBER_1GIG_ROW, allowNonMpOverrides: false }] });
+    const engine = buildEngineFromConfig(config);
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "A1", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
+      agentRoster: [{ externalAgentId: "A1", role: "senior_associate", holdbackPriorCents: 0 }],
+    });
+
+    const output = await engine.calculate(input);
+    expect(output.agentCommissions[0]?.amountCents).toBe(15300); // unaffected — no eligible field means eligible
+  });
+});

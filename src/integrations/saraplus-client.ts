@@ -30,6 +30,46 @@ function parseSaraPlusDate(mdy: string): string {
   return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
 }
 
+// Same M/D/YYYY parsing but returns a real Date for cutoff comparison —
+// parseSaraPlusDate returns a display string, not something comparable.
+function parseSaraPlusDateToDate(mdy: string | undefined): Date | null {
+  if (!mdy) return null;
+  const [m, d, y] = mdy.split("/");
+  if (!m || !d || !y) return null;
+  const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+// Real engine's "two Thursdays prior" cutoff: walk backward day by day from
+// `today`, counting Thursdays; the 2nd one encountered (inclusive of today,
+// if today is a Thursday) is the cutoff. A roughly one-to-two-week lag
+// before an installed/activated sale actually becomes commission-eligible —
+// it's visible to the seller immediately, but pays nothing until this date
+// has passed.
+function computeCutoffDate(today: Date): Date {
+  const d = new Date(today);
+  let thursdays = 0;
+  while (true) {
+    if (d.getUTCDay() === 4) {
+      thursdays++;
+      if (thursdays === 2) return d;
+    }
+    d.setUTCDate(d.getUTCDate() - 1);
+  }
+}
+
+function isOnOrBeforeCutoff(dateStr: string | undefined, cutoff: Date): boolean {
+  const d = parseSaraPlusDateToDate(dateStr);
+  return d !== null && d.getTime() <= cutoff.getTime();
+}
+
+// Status check + cutoff date, combined exactly like the real engine: a
+// service must report an "active"-equivalent status AND have an
+// install/activate date on or before the cutoff to actually pay this run.
+function isEligible(statusActive: boolean, dates: (string | undefined)[], cutoff: Date): boolean {
+  return statusActive && dates.some((d) => isOnOrBeforeCutoff(d, cutoff));
+}
+
 // Matches every <Tag>...</Tag> block, used only for the outer <Order>...</Order>
 // split — those are simple open/close tags, unlike everything inside them.
 function extractTagBlocks(xml: string, tag: string): string[] {
@@ -210,31 +250,40 @@ function isFiberToFiber(
 // several Wireless lines) — each is its own commission-eligible sale.
 // Wireless yields one record PER LINE (matching the real per-Line
 // flattening), since each activated line is independently commissionable.
-function extractServiceSales(orderBlock: string, orderInfo: Record<string, string>, externalAgentId: string): SaleRecord[] {
+function extractServiceSales(
+  orderBlock: string,
+  orderInfo: Record<string, string>,
+  externalAgentId: string,
+  now: Date = new Date()
+): SaleRecord[] {
   const sales: SaleRecord[] = [];
   const occurredAt = parseSaraPlusDate(orderInfo.orderDate ?? "");
   const baseOrderNumber = orderInfo.orderNumber ?? "unknown";
   const orderType = (orderInfo.orderType ?? "").toUpperCase();
   const extraData = extractAttributes(orderBlock, "ExtraData");
+  const cutoff = computeCutoffDate(now);
 
   const internet = extractAttributes(orderBlock, "InternetInfo");
   if (internet) {
     const itemText = internet.package || internet.speed || "";
     const comp = internet.componentCode ?? "";
     let key = deriveInternetCategoryItem(internet, orderType);
+    const cancelled = isCancelled(internet);
 
     if (isFiberToFiber(key.category, orderType, orderInfo, extraData, internet)) {
       // Non-commissionable — the real engine pushes a $0 audit notice
       // instead of a commission row. We simply don't emit a sale here.
     } else {
       key = applyOpusBasicOverride(key, comp, itemText);
+      const statusActive = (internet.currentStatus ?? "").toLowerCase() === "active";
       sales.push({
         externalSaleId: internet.orderNumber || `${baseOrderNumber}-internet`,
         externalAgentId,
-        type: isCancelled(internet) ? "cancellation" : "sale",
+        type: cancelled ? "cancellation" : "sale",
         occurredAt,
         category: key.category,
         item: key.item,
+        eligible: cancelled || isEligible(statusActive, [internet.installDate, internet.activeDate], cutoff),
       });
     }
   }
@@ -255,6 +304,9 @@ function extractServiceSales(orderBlock: string, orderInfo: Record<string, strin
         item = "Installment Plan Gross Add";
       }
 
+      const lineStatusActive = (line.status ?? "").toLowerCase() === "active";
+      const lineEligible = wirelessCancelled || isEligible(lineStatusActive, [line.activeDate, wireless.activeDate], cutoff);
+
       const lineSaleId = line.tn ? `${baseOrderNumber}-${line.tn}` : wireless.orderNumber || `${baseOrderNumber}-wireless`;
       sales.push({
         externalSaleId: lineSaleId,
@@ -263,6 +315,7 @@ function extractServiceSales(orderBlock: string, orderInfo: Record<string, strin
         occurredAt,
         category: "Wireless",
         item,
+        eligible: lineEligible,
       });
 
       // Plan bonuses are separate, additional commission lines on top of the
@@ -282,6 +335,7 @@ function extractServiceSales(orderBlock: string, orderInfo: Record<string, strin
           occurredAt,
           category: "Wireless",
           item: bonusItem,
+          eligible: lineEligible,
         });
       }
     }
@@ -290,13 +344,16 @@ function extractServiceSales(orderBlock: string, orderInfo: Record<string, strin
   const video = extractAttributes(orderBlock, "VideoInfo");
   if (video) {
     const key = tvKey(video.package, video.componentCode) ?? { category: "TV", item: "DirecTV Internet low credit risk" };
+    const cancelled = isCancelled(video);
+    const statusActive = (video.currentStatus ?? "").toLowerCase() === "active";
     sales.push({
       externalSaleId: video.orderNumber || `${baseOrderNumber}-video`,
       externalAgentId,
-      type: isCancelled(video) ? "cancellation" : "sale",
+      type: cancelled ? "cancellation" : "sale",
       occurredAt,
       category: key.category,
       item: key.item,
+      eligible: cancelled || isEligible(statusActive, [video.installDate, video.activeDate], cutoff),
     });
   }
 
@@ -387,4 +444,6 @@ export const __test = {
   applyOpusBasicOverride,
   isFiberToFiber,
   extractServiceSales,
+  computeCutoffDate,
+  isEligible,
 };

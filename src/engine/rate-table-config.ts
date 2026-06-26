@@ -287,6 +287,14 @@ export function buildEngineFromConfig(config: RateTableConfig): CommissionEngine
         const sellerEntry = rosterByExternalId.get(sale.externalAgentId);
         if (!sellerEntry) continue; // sale from an agent not in the active roster — not an error, just unattributable
 
+        // Pending (not yet eligible) sales pay nothing this run — they're
+        // still tracked in sales_history upstream, so once status/cutoff-date
+        // flips eligible in a later fetch, classifySaleChange picks up the
+        // change and re-feeds it here to actually pay. Defaults to eligible
+        // when omitted (stub data, and any future source that doesn't model
+        // this concept at all).
+        if (sale.eligible === false) continue;
+
         // amountCents is optional — real SaraPlus data carries no dollar amount,
         // only service metadata (category/item). Production/cancellation totals
         // are reporting-only figures, so they're simply 0 when absent.

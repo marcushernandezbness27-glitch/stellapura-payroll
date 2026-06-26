@@ -14,6 +14,11 @@ export interface SaleRecord {
   occurredAt: string; // ISO date
   category?: string; // e.g. "Fiber Internet" — used by rate-table-driven engines, optional for engines that don't need it
   item?: string; // e.g. "1 Gig"
+  // Whether this sale is currently commission-eligible — matches the real
+  // engine's "Pending vs Active" status gate plus its install/activate
+  // cutoff date. Defaults to true (engines/sources that don't model this
+  // concept, like the stub, always pay immediately).
+  eligible?: boolean;
 }
 
 export interface CRMAgentRecord {
