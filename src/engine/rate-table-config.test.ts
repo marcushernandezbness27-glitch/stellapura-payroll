@@ -397,3 +397,88 @@ describe("buildEngineFromConfig — $5 Top Up bonus", () => {
     expect(mp?.amountCents).toBe(Math.round(10000 * 0.9));
   });
 });
+
+describe("buildEngineFromConfig — holdback fund balance (capped at $1,000, not withhold-then-release)", () => {
+  it("withholds the full 10% when the fund is far from the cap", async () => {
+    const config = baseConfig({ rateTable: [{ ...FIBER_1GIG_ROW, allowNonMpOverrides: false }] });
+    const engine = buildEngineFromConfig(config);
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "A1", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
+      agentRoster: [{ externalAgentId: "A1", role: "senior_associate", holdbackPriorCents: 0 }],
+    });
+
+    const output = await engine.calculate(input);
+    const a1 = output.agentCommissions.find((a) => a.externalAgentId === "A1");
+
+    // gross = 17000, 10% = 1700 added to the fund, payout = 17000 - 1700 = 15300
+    expect(a1?.amountCents).toBe(15300);
+    expect(a1?.holdbackNewCents).toBe(1700); // new fund balance = 0 + 1700
+  });
+
+  it("caps the withholding once the fund balance reaches $1,000, paying the full remainder out", async () => {
+    const config = baseConfig({ rateTable: [{ ...FIBER_1GIG_ROW, allowNonMpOverrides: false }] });
+    const engine = buildEngineFromConfig(config);
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "A1", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
+      agentRoster: [{ externalAgentId: "A1", role: "senior_associate", holdbackPriorCents: 99500 }], // $5 short of the $1,000 cap
+    });
+
+    const output = await engine.calculate(input);
+    const a1 = output.agentCommissions.find((a) => a.externalAgentId === "A1");
+
+    // 10% of 17000 would be 1700, but only 500 is needed to reach the 100000 cap
+    expect(a1?.holdbackNewCents).toBe(100_000);
+    expect(a1?.amountCents).toBe(17000 - 500);
+  });
+
+  it("withholds nothing once the fund is already at the cap, paying the full gross commission", async () => {
+    const config = baseConfig({ rateTable: [{ ...FIBER_1GIG_ROW, allowNonMpOverrides: false }] });
+    const engine = buildEngineFromConfig(config);
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "A1", type: "sale", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" }],
+      agentRoster: [{ externalAgentId: "A1", role: "senior_associate", holdbackPriorCents: 100_000 }],
+    });
+
+    const output = await engine.calculate(input);
+    const a1 = output.agentCommissions.find((a) => a.externalAgentId === "A1");
+
+    expect(a1?.holdbackNewCents).toBe(100_000); // unchanged — already at the cap
+    expect(a1?.amountCents).toBe(17000); // full gross, nothing withheld
+  });
+
+  it("pays the agent $0 and releases the deficit from the fund on a net-negative period", async () => {
+    const config = baseConfig({ rateTable: [{ ...FIBER_1GIG_ROW, allowNonMpOverrides: false }] });
+    const engine = buildEngineFromConfig(config);
+    const input = baseInput({
+      sales: [
+        { externalSaleId: "s1", externalAgentId: "A1", type: "cancellation", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" },
+      ],
+      agentRoster: [{ externalAgentId: "A1", role: "senior_associate", holdbackPriorCents: 50_000 }],
+    });
+
+    const output = await engine.calculate(input);
+    const a1 = output.agentCommissions.find((a) => a.externalAgentId === "A1");
+
+    // gross = -17000 (a cancelled seniorAssociate base). Agent is paid 0; the
+    // fund absorbs the full deficit: 50000 - 17000 = 33000.
+    expect(a1?.amountCents).toBe(0);
+    expect(a1?.holdbackNewCents).toBe(50_000 - 17000);
+  });
+
+  it("allows the fund balance to go negative when a deficit exceeds the prior balance", async () => {
+    const config = baseConfig({ rateTable: [{ ...FIBER_1GIG_ROW, allowNonMpOverrides: false }] });
+    const engine = buildEngineFromConfig(config);
+    const input = baseInput({
+      sales: [
+        { externalSaleId: "s1", externalAgentId: "A1", type: "cancellation", occurredAt: "2024-01-01", category: "Fiber Internet", item: "1 Gig" },
+      ],
+      agentRoster: [{ externalAgentId: "A1", role: "senior_associate", holdbackPriorCents: 1000 }], // far less than the 17000 deficit
+    });
+
+    const output = await engine.calculate(input);
+    const a1 = output.agentCommissions.find((a) => a.externalAgentId === "A1");
+
+    expect(a1?.amountCents).toBe(0);
+    expect(a1?.holdbackNewCents).toBe(1000 - 17000); // negative balance — a fund "debt" future periods rebuild
+  });
+});

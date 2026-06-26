@@ -1,6 +1,6 @@
 {
   "version": "v2-real-rate-table",
-  "_comment": "Translated verbatim from the real COMMISSIONS dict in v189_engine_new.py (dollars -> cents). holdbackRatePercent is carried over from the placeholder engine's value (10%) since the real per-percent holdback rate wasn't located in the portion of the file read for this port -- confirm before activating. defaultRatesByRole is all zero because the real engine has no fraction-of-amount fallback at all; an unmatched category/item should simply pay nothing rather than guessing.",
+  "_comment": "Translated verbatim from the real COMMISSIONS dict in v189_engine_new.py (dollars -> cents). holdbackRatePercent=10 is now CONFIRMED correct against the real fund-balance formula (10% of positive commission, added to a per-agent fund capped at $1,000 -- see applyHoldback() in rate-table-config.ts, not a simple per-period withhold/release). defaultRatesByRole is all zero because the real engine has no fraction-of-amount fallback at all; an unmatched category/item should simply pay nothing rather than guessing.",
   "holdbackRatePercent": 10,
   "defaultRatesByRole": {
     "managing_partner": 0,

@@ -82,6 +82,31 @@ const SPLIT_TYPES: MpSplitType[] = ["MP_BASE", "MP_2G", "MP_3G", "MP_4G", "MP_AN
 const TOP_UP_START_DATE = "2025-08-23";
 const TOP_UP_AMOUNT_CENTS = 500;
 
+// Holdback is a persistent per-agent FUND BALANCE capped at $1,000, not a
+// per-period withhold-then-release. Confirmed against the real engine: each
+// period, if commission is positive, 10% is added to the fund — but only
+// until it reaches the cap (after that the agent keeps the full amount).
+// If a period is net-negative (cancellations exceed new commission), the
+// deficit is released FROM the fund to zero out the agent's payout for that
+// period — the agent is never paid a negative amount; the fund absorbs it
+// (and can go negative itself, which future positive periods rebuild before
+// any further withholding accumulates again).
+const HOLDBACK_CAP_CENTS = 100_000;
+
+function applyHoldback(
+  grossCommissionCents: number,
+  priorBalanceCents: number,
+  holdbackRatePercent: number
+): { amountCents: number; newBalanceCents: number } {
+  if (grossCommissionCents >= 0) {
+    const need = Math.max(0, HOLDBACK_CAP_CENTS - priorBalanceCents);
+    const addition = Math.min(need, Math.round(grossCommissionCents * (holdbackRatePercent / 100)));
+    return { amountCents: grossCommissionCents - addition, newBalanceCents: priorBalanceCents + addition };
+  }
+  const deficit = -grossCommissionCents;
+  return { amountCents: 0, newBalanceCents: priorBalanceCents - deficit };
+}
+
 export function validateRateTableConfig(json: string): RateTableConfig {
   let parsed: unknown;
   try {
@@ -376,8 +401,7 @@ export function buildEngineFromConfig(config: RateTableConfig): CommissionEngine
         if (!allAgentIds.has(agent.externalAgentId)) continue;
 
         const grossCommissionCents = (grossByAgent.get(agent.externalAgentId) ?? 0) + (splitPayoutsByAgent.get(agent.externalAgentId) ?? 0);
-        const holdbackNewCents = Math.round(Math.max(grossCommissionCents, 0) * (config.holdbackRatePercent / 100));
-        const amountCents = grossCommissionCents - holdbackNewCents + agent.holdbackPriorCents;
+        const { amountCents, newBalanceCents } = applyHoldback(grossCommissionCents, agent.holdbackPriorCents, config.holdbackRatePercent);
 
         if (grossCommissionCents < 0) {
           warnings.push(`Agent ${agent.externalAgentId} has negative net commission this period`);
@@ -387,7 +411,7 @@ export function buildEngineFromConfig(config: RateTableConfig): CommissionEngine
           externalAgentId: agent.externalAgentId,
           amountCents,
           holdbackPriorCents: agent.holdbackPriorCents,
-          holdbackNewCents,
+          holdbackNewCents: newBalanceCents,
           totalProductionCents: productionByAgent.get(agent.externalAgentId) ?? 0,
           totalCancellationsCents: cancellationsByAgent.get(agent.externalAgentId) ?? 0,
           warnings: grossCommissionCents < 0 ? ["negative_net_commission"] : [],
