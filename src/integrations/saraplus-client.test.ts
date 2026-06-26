@@ -1,7 +1,19 @@
 import { describe, it, expect } from "vitest";
 import { __test } from "./saraplus-client";
 
-const { deriveExternalAgentId, fiberTierItem, isCancelled, parseSaraPlusDate, extractServiceSales } = __test;
+const {
+  deriveExternalAgentId,
+  isCancelled,
+  parseSaraPlusDate,
+  parseSpeedMbps,
+  speedBucket,
+  migrationTierFromSpeed,
+  tvKey,
+  deriveInternetCategoryItem,
+  applyOpusBasicOverride,
+  isFiberToFiber,
+  extractServiceSales,
+} = __test;
 
 describe("deriveExternalAgentId", () => {
   it("extracts a trailing numeric suffix from userLastName as the MP agent id", () => {
@@ -14,16 +26,6 @@ describe("deriveExternalAgentId", () => {
 
   it("falls back to 'unknown' when neither is present", () => {
     expect(deriveExternalAgentId({})).toBe("unknown");
-  });
-});
-
-describe("fiberTierItem", () => {
-  it("buckets known SaraPlus speed values into the legacy tier names", () => {
-    expect(fiberTierItem(5000)).toBe("5 Gig");
-    expect(fiberTierItem(1000)).toBe("1 Gig");
-    expect(fiberTierItem(500)).toBe("500Mbps");
-    expect(fiberTierItem(300)).toBe("300Mbps");
-    expect(fiberTierItem(50)).toBe("Other");
   });
 });
 
@@ -51,8 +53,118 @@ describe("parseSaraPlusDate", () => {
   });
 });
 
+describe("parseSpeedMbps / speedBucket", () => {
+  it("parses a bare number as Mbps", () => {
+    expect(parseSpeedMbps("1000")).toBe(1000);
+  });
+
+  it("parses Gbps/Gig suffixes by multiplying by 1000", () => {
+    expect(parseSpeedMbps("1 GIG")).toBe(1000);
+  });
+
+  it("buckets speeds into the real engine's Fiber/Copper tiers", () => {
+    expect(speedBucket("1000")).toEqual({ category: "Fiber Internet", item: "1 Gig" });
+    expect(speedBucket("500")).toEqual({ category: "Fiber Internet", item: "500Mbps" });
+    expect(speedBucket("300")).toEqual({ category: "Fiber Internet", item: "300Mbps" });
+    expect(speedBucket("100")).toEqual({ category: "Copper Internet", item: "100Mbps" });
+    expect(speedBucket("60")).toEqual({ category: "Copper Internet", item: "50-75Mbps" });
+    expect(speedBucket("20")).toEqual({ category: "Copper Internet", item: "<50 Mbps" });
+  });
+});
+
+describe("migrationTierFromSpeed", () => {
+  it("buckets into the real Migration tiers", () => {
+    expect(migrationTierFromSpeed(1000)).toEqual({ category: "Migration", item: "1 GIG +" });
+    expect(migrationTierFromSpeed(500)).toEqual({ category: "Migration", item: "500 Mbps" });
+    expect(migrationTierFromSpeed(300)).toEqual({ category: "Migration", item: "300 < Mbps" });
+    expect(migrationTierFromSpeed(null)).toEqual({ category: "Migration", item: "300 < Mbps" });
+  });
+});
+
+describe("tvKey", () => {
+  it("flags satellite descriptions as the satellite tier", () => {
+    expect(tvKey("DirecTV Satellite Package", "")).toEqual({ category: "TV", item: "DirecTV Satellite low credit risk" });
+  });
+
+  it("flags DIRECTV-mentioning or ATV-comp descriptions as the internet tier", () => {
+    expect(tvKey("DIRECTV Streaming App CHOICE", "")).toEqual({ category: "TV", item: "DirecTV Internet low credit risk" });
+    expect(tvKey("Something Else", "ATV")).toEqual({ category: "TV", item: "DirecTV Internet low credit risk" });
+  });
+
+  it("returns null for an unrecognized description", () => {
+    expect(tvKey("Random Package", "")).toBeNull();
+  });
+});
+
+describe("deriveInternetCategoryItem", () => {
+  it("buckets a NEW order by speed", () => {
+    expect(deriveInternetCategoryItem({ speed: "1000" }, "NEW")).toEqual({ category: "Fiber Internet", item: "1 Gig" });
+  });
+
+  it("flags a NEW order mentioning Air as AT&T Air", () => {
+    expect(deriveInternetCategoryItem({ package: "AT&T AIR Internet" }, "NEW")).toEqual({ category: "Air", item: "AT&T Air" });
+  });
+
+  it("routes an UPGRADE order through the Migration tier instead of the Fiber/Copper bucket", () => {
+    expect(deriveInternetCategoryItem({ speed: "1000" }, "UPGRADE")).toEqual({ category: "Migration", item: "1 GIG +" });
+  });
+
+  it("treats a blank order type with a previous package on file as a Migration", () => {
+    expect(deriveInternetCategoryItem({ speed: "1000", previousInternetPackage: "Internet HSIA500G Dynamic" }, "")).toEqual({
+      category: "Migration",
+      item: "1 GIG +",
+    });
+  });
+
+  it("treats a blank order type with no previous package the same as NEW", () => {
+    expect(deriveInternetCategoryItem({ speed: "1000" }, "")).toEqual({ category: "Fiber Internet", item: "1 Gig" });
+  });
+});
+
+describe("applyOpusBasicOverride", () => {
+  it("leaves a non-OPUS_BASIC sale untouched", () => {
+    const key = { category: "Fiber Internet", item: "1 Gig" };
+    expect(applyOpusBasicOverride(key, "SOME-OTHER-COMP", "1000")).toBe(key);
+  });
+
+  it("remaps an OPUS_BASIC sale to Copper Internet by speed", () => {
+    const key = { category: "Fiber Internet", item: "1 Gig" };
+    expect(applyOpusBasicOverride(key, "OPUS_BASIC_NP_2025EDSP-7-20-25-CURRENT", "20")).toEqual({ category: "Copper Internet", item: "<50 Mbps" });
+    expect(applyOpusBasicOverride(key, "OPUS_BASIC_NP_2025EDSP-7-20-25-CURRENT", "60")).toEqual({ category: "Copper Internet", item: "50-75Mbps" });
+    expect(applyOpusBasicOverride(key, "OPUS_BASIC_NP_2025EDSP-7-20-25-CURRENT", "100")).toEqual({ category: "Copper Internet", item: "100Mbps" });
+  });
+});
+
+describe("isFiberToFiber", () => {
+  const orderInfo = { isWSC: "Y" };
+  const extraData = { fpvStatus: "" };
+
+  it("flags a >=1000mbps WSC upgrade with blank fpvStatus as fiber-to-fiber", () => {
+    expect(isFiberToFiber("Migration", "UPGRADE", orderInfo, extraData, { speed: "1000" })).toBe(true);
+  });
+
+  it("flags a 300/500mbps move off a known prior dynamic package", () => {
+    const internet = { speed: "300", previousInternetPackage: "INTERNET HSIA300G DYNAMIC" };
+    expect(isFiberToFiber("Migration", "UPGRADE", orderInfo, extraData, internet)).toBe(true);
+  });
+
+  it("does not flag a 300/500mbps move off an unrecognized prior package", () => {
+    const internet = { speed: "300", previousInternetPackage: "SOME OTHER PACKAGE" };
+    expect(isFiberToFiber("Migration", "UPGRADE", orderInfo, extraData, internet)).toBe(false);
+  });
+
+  it("does not flag a non-Migration or non-UPGRADE sale", () => {
+    expect(isFiberToFiber("Fiber Internet", "NEW", orderInfo, extraData, { speed: "1000" })).toBe(false);
+  });
+
+  it("does not flag when isWSC isn't Y or fpvStatus isn't blank", () => {
+    expect(isFiberToFiber("Migration", "UPGRADE", {}, extraData, { speed: "1000" })).toBe(false);
+    expect(isFiberToFiber("Migration", "UPGRADE", orderInfo, { fpvStatus: "Approved" }, { speed: "1000" })).toBe(false);
+  });
+});
+
 describe("extractServiceSales", () => {
-  const orderInfo = { orderNumber: "SPM000001", orderDate: "3/30/2026" };
+  const orderInfo = { orderNumber: "SPM000001", orderDate: "3/30/2026", orderType: "NEW" };
 
   it("extracts one sale per service block present in the order", () => {
     const orderBlock = `
@@ -62,7 +174,7 @@ describe("extractServiceSales", () => {
     const sales = extractServiceSales(orderBlock, orderInfo, "A1");
     expect(sales).toHaveLength(2);
     expect(sales[0]).toMatchObject({ externalSaleId: "99-111", category: "Fiber Internet", item: "1 Gig", type: "sale" });
-    expect(sales[1]).toMatchObject({ externalSaleId: "99-222", category: "TV", item: "DIRECTV CHOICE", type: "sale" });
+    expect(sales[1]).toMatchObject({ externalSaleId: "99-222", category: "TV", item: "DirecTV Internet low credit risk", type: "sale" });
   });
 
   it("flags a service as a cancellation when cancelDate is set", () => {
@@ -80,5 +192,33 @@ describe("extractServiceSales", () => {
     const orderBlock = `<InternetInfo orderNumber="99-444" speed="1000" currentStatus="Active" cancelDate="" />`;
     const sales = extractServiceSales(orderBlock, orderInfo, "A1");
     expect(sales[0]?.amountCents).toBeUndefined();
+  });
+
+  it("skips a fiber-to-fiber upgrade entirely instead of emitting a non-commissionable sale", () => {
+    const orderBlock = `<OrderInfo isWSC="Y" /><ExtraData fpvStatus="" /><InternetInfo orderNumber="99-555" speed="1000" currentStatus="Active" cancelDate="" />`;
+    const f2fOrderInfo = { ...orderInfo, orderType: "UPGRADE", isWSC: "Y" };
+    expect(extractServiceSales(orderBlock, f2fOrderInfo, "A1")).toEqual([]);
+  });
+
+  it("emits one sale per Line for a multi-line Wireless order, not one per order", () => {
+    const orderBlock = `
+      <WirelessInfo orderNumber="99-666" componentCode="WRLS-COMP-NEW" currentStatus="Active" cancelDate="">
+        <LineInfo>
+          <Line tn="1111111111" isBYOD="0" />
+          <Line tn="2222222222" isBYOD="True" />
+        </LineInfo>
+      </WirelessInfo>
+    `;
+    const sales = extractServiceSales(orderBlock, orderInfo, "A1");
+    expect(sales).toHaveLength(2);
+    expect(sales[0]).toMatchObject({ externalSaleId: "SPM000001-1111111111", category: "Wireless", item: "Installment Plan Gross Add" });
+    expect(sales[1]).toMatchObject({ externalSaleId: "SPM000001-2222222222", category: "Wireless", item: "Bring Your Own Device" });
+  });
+
+  it("classifies a WRLS-COMP-EXG line on an UPGRADE order as a Wireless Upgrade", () => {
+    const orderBlock = `<WirelessInfo orderNumber="99-777" componentCode="WRLS-COMP-EXG" currentStatus="Active" cancelDate=""><LineInfo><Line tn="3333333333" isBYOD="0" /></LineInfo></WirelessInfo>`;
+    const upgradeOrderInfo = { ...orderInfo, orderType: "UPGRADE" };
+    const sales = extractServiceSales(orderBlock, upgradeOrderInfo, "A1");
+    expect(sales[0]).toMatchObject({ category: "Wireless", item: "Wireless Upgrade" });
   });
 });

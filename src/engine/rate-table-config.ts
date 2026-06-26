@@ -42,7 +42,7 @@ export interface RateTableRow {
   allowNonMpOverrides?: boolean;
 }
 
-export type MpSplitType = "MP_BASE" | "MP_2G" | "MP_3G" | "MP_4G" | "MP_ANY";
+export type MpSplitType = "MP_BASE" | "MP_2G" | "MP_3G" | "MP_4G" | "MP_ANY" | "MP_MISSING_LEADER";
 
 export interface OverrideSplitRule {
   managingPartnerExternalId: string;
@@ -72,7 +72,7 @@ const ROLE_DEPTH: Record<AgentRole, number> = {
   managing_partner: 999,
 };
 
-const SPLIT_TYPES: MpSplitType[] = ["MP_BASE", "MP_2G", "MP_3G", "MP_4G", "MP_ANY"];
+const SPLIT_TYPES: MpSplitType[] = ["MP_BASE", "MP_2G", "MP_3G", "MP_4G", "MP_ANY", "MP_MISSING_LEADER"];
 
 export function validateRateTableConfig(json: string): RateTableConfig {
   let parsed: unknown;
@@ -155,6 +155,29 @@ function mpGenLabel(genIndex: number): MpSplitType {
 interface ChainEntry {
   externalAgentId: string;
   role: AgentRole;
+}
+
+type OverridableRole = "jr_associate" | "associate" | "senior_associate";
+
+// Mirrors missing_overrides(): a chain is "complete" relative to the
+// seller's own role if every role between the seller and SeniorAssociate is
+// present somewhere above them. Any gap means that role's override has
+// nobody to pay it to — the MP collects it instead (paid via
+// MP_MISSING_LEADER split rules), rather than that money simply vanishing.
+function missingOverrideRoles(sellerRole: AgentRole, chainRoles: AgentRole[]): OverridableRole[] {
+  const present = new Set(chainRoles);
+  const need: OverridableRole[] = [];
+  if (sellerRole === "trainee") {
+    if (!present.has("jr_associate")) need.push("jr_associate");
+    if (!present.has("associate")) need.push("associate");
+    if (!present.has("senior_associate")) need.push("senior_associate");
+  } else if (sellerRole === "jr_associate") {
+    if (!present.has("associate")) need.push("associate");
+    if (!present.has("senior_associate")) need.push("senior_associate");
+  } else if (sellerRole === "associate") {
+    if (!present.has("senior_associate")) need.push("senior_associate");
+  }
+  return need;
 }
 
 // Walks the leadership chain starting from the seller, following
@@ -258,6 +281,22 @@ export function buildEngineFromConfig(config: RateTableConfig): CommissionEngine
 
         const chain = buildChain(rosterByExternalId, sale.externalAgentId);
         let mpGenIndex = 0;
+        let firstMpId: string | undefined; // missing-leader fallback always targets the FIRST MP, regardless of generation
+
+        // Each MP's own override-split rules are looked up against THAT MP's
+        // own id — a chain with two MPs can have different split recipients
+        // configured per generation, not one shared lookup.
+        function payMp(mpId: string, amount: number, splitType: MpSplitType) {
+          if (amount === 0) return;
+          const shares = applyOverrideSplits(config, mpId, amount, sale.category, sale.item, splitType);
+          for (const share of shares) {
+            if (share.externalAgentId === mpId) {
+              addTo(grossByAgent, share.externalAgentId, share.amountCents);
+            } else {
+              addTo(splitPayoutsByAgent, share.externalAgentId, share.amountCents);
+            }
+          }
+        }
 
         for (let idx = 0; idx < chain.length; idx++) {
           const { externalAgentId: aid, role } = chain[idx]!;
@@ -269,18 +308,8 @@ export function buildEngineFromConfig(config: RateTableConfig): CommissionEngine
           }
 
           if (role === "managing_partner") {
-            const rawAmt = mpRateForGeneration(tableRow, mpGenIndex) * sign;
-            if (rawAmt !== 0) {
-              const genLabel = mpGenLabel(mpGenIndex);
-              const shares = applyOverrideSplits(config, aid, rawAmt, sale.category, sale.item, genLabel);
-              for (const share of shares) {
-                if (share.externalAgentId === aid) {
-                  addTo(grossByAgent, share.externalAgentId, share.amountCents);
-                } else {
-                  addTo(splitPayoutsByAgent, share.externalAgentId, share.amountCents);
-                }
-              }
-            }
+            if (firstMpId === undefined) firstMpId = aid;
+            payMp(aid, mpRateForGeneration(tableRow, mpGenIndex) * sign, mpGenLabel(mpGenIndex));
             mpGenIndex++;
             continue;
           }
@@ -290,6 +319,27 @@ export function buildEngineFromConfig(config: RateTableConfig): CommissionEngine
           if (role === "jr_associate" || role === "associate" || role === "senior_associate") {
             const ovAmt = overrideRateForRole(tableRow, role) * sign;
             if (ovAmt !== 0) addTo(grossByAgent, aid, ovAmt);
+          }
+        }
+
+        // Missing-leader fallback: any role expected between the seller and
+        // SeniorAssociate that's absent from the whole chain has its override
+        // collected by the MP instead of going unpaid — only meaningful for
+        // categories/items where overrides are eligible at all.
+        if (tableRow.allowNonMpOverrides && firstMpId && chain.length > 0) {
+          const sellerRole = chain[0]!.role;
+          const chainRoles = chain.map((c) => c.role);
+
+          for (const missingRole of missingOverrideRoles(sellerRole, chainRoles)) {
+            payMp(firstMpId, overrideRateForRole(tableRow, missingRole) * sign, "MP_MISSING_LEADER");
+          }
+
+          // Seller is themselves a JrAssociate with no OTHER JrAssociate
+          // leader above them — their own override tier has nobody to pay,
+          // so the MP collects it too (a case missingOverrideRoles doesn't
+          // cover, since it only checks roles ABOVE the seller's own role).
+          if (sellerRole === "jr_associate" && !chain.slice(1).some((c) => c.role === "jr_associate")) {
+            payMp(firstMpId, (tableRow.jrAssociateOverride ?? 0) * sign, "MP_MISSING_LEADER");
           }
         }
       }

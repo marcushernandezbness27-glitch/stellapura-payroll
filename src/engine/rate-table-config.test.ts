@@ -34,8 +34,8 @@ const FIBER_1GIG_ROW: RateTableRow = {
   mp4: 500,
   seniorAssociate: 17000,
   seniorAssociateOverride: 1500,
-  associate: 0,
-  associateOverride: 0,
+  associate: 17000,
+  associateOverride: 1500,
   jrAssociate: 15000,
   jrAssociateOverride: 1500,
   allowNonMpOverrides: true,
@@ -139,11 +139,13 @@ describe("buildEngineFromConfig — leadership chain walk", () => {
 
     expect(byId.get("SELLER")?.amountCents).toBe(Math.round(15000 * 0.9)); // jrAssociate base, 10% holdback
     expect(byId.get("JR_LEADER")?.amountCents).toBe(Math.round(1500 * 0.9)); // jrAssociateOverride, depth 1 — eligible
-    expect(byId.get("MP1")?.amountCents).toBe(Math.round(10000 * 0.9)); // mpOverride, first MP in chain
+    // mpOverride (10000) + missing-leader fallback for the absent Associate
+    // and SeniorAssociate (1500 each) — chainRoster() only has a Jr leader and an MP.
+    expect(byId.get("MP1")?.amountCents).toBe(Math.round((10000 + 1500 + 1500) * 0.9));
   });
 
   it("pays a second managing partner further up the chain the mp2 generation rate, not mpOverride", async () => {
-    const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
+    const config = baseConfig({ rateTable: [{ ...FIBER_1GIG_ROW, allowNonMpOverrides: false }] });
     const engine = buildEngineFromConfig(config);
     const roster: AgentRosterEntry[] = [
       { externalAgentId: "SELLER", role: "trainee", holdbackPriorCents: 0, leaderExternalAgentId: "MP1" },
@@ -178,6 +180,66 @@ describe("buildEngineFromConfig — leadership chain walk", () => {
     expect(byId.get("MP1")?.amountCents).toBe(Math.round(10000 * 0.9)); // MP override is independent of the gate
   });
 
+  it("pays the MP the missing Associate and SeniorAssociate overrides when the chain has gaps", async () => {
+    const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
+    const engine = buildEngineFromConfig(config);
+    // Chain: trainee -> jr_associate -> MP. No Associate, no SeniorAssociate
+    // anywhere — both their overrides should fall to the MP.
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      agentRoster: chainRoster(),
+    });
+
+    const output = await engine.calculate(input);
+    const mp = output.agentCommissions.find((a) => a.externalAgentId === "MP1");
+
+    // mpOverride (10000) + associateOverride (1500) + seniorAssociateOverride (1500) = 13000 gross, 10% holdback
+    expect(mp?.amountCents).toBe(Math.round(13000 * 0.9));
+  });
+
+  it("pays the MP the seller's own JrAssociate override when the seller is a JrAssociate with no other Jr leader", async () => {
+    const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
+    const engine = buildEngineFromConfig(config);
+    const roster: AgentRosterEntry[] = [
+      { externalAgentId: "SELLER", role: "jr_associate", holdbackPriorCents: 0, leaderExternalAgentId: "MP1" },
+      { externalAgentId: "MP1", role: "managing_partner", holdbackPriorCents: 0 },
+    ];
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      agentRoster: roster,
+    });
+
+    const output = await engine.calculate(input);
+    const mp = output.agentCommissions.find((a) => a.externalAgentId === "MP1");
+
+    // mpOverride (10000) + associateOverride (1500, missing) + seniorAssociateOverride (1500, missing)
+    // + jrAssociateOverride (1500, seller-is-jr-with-no-other-jr-leader fallback) = 14500 gross
+    expect(mp?.amountCents).toBe(Math.round(14500 * 0.9));
+  });
+
+  it("does not apply the JrAssociate self-fallback when a separate Jr leader exists above the seller", async () => {
+    const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
+    const engine = buildEngineFromConfig(config);
+    const roster: AgentRosterEntry[] = [
+      { externalAgentId: "SELLER", role: "jr_associate", holdbackPriorCents: 0, leaderExternalAgentId: "JR2" },
+      { externalAgentId: "JR2", role: "jr_associate", holdbackPriorCents: 0, leaderExternalAgentId: "MP1" },
+      { externalAgentId: "MP1", role: "managing_partner", holdbackPriorCents: 0 },
+    ];
+    const input = baseInput({
+      sales: [{ externalSaleId: "s1", externalAgentId: "SELLER", type: "sale", occurredAt: "2026-06-02", category: "Fiber Internet", item: "1 Gig" }],
+      agentRoster: roster,
+    });
+
+    const output = await engine.calculate(input);
+    const jr2 = output.agentCommissions.find((a) => a.externalAgentId === "JR2");
+    const mp = output.agentCommissions.find((a) => a.externalAgentId === "MP1");
+
+    // JR2 is a real Jr leader at depth 1 — gets paid the override directly.
+    expect(jr2?.amountCents).toBe(Math.round(1500 * 0.9));
+    // MP only collects the missing Associate/SeniorAssociate overrides, not JrAssociate (JR2 covers it).
+    expect(mp?.amountCents).toBe(Math.round((10000 + 1500 + 1500) * 0.9));
+  });
+
   it("does not pay a SeniorAssociate override beyond depth 3", async () => {
     const config = baseConfig({ rateTable: [FIBER_1GIG_ROW] });
     const engine = buildEngineFromConfig(config);
@@ -203,9 +265,13 @@ describe("buildEngineFromConfig — leadership chain walk", () => {
 });
 
 describe("buildEngineFromConfig — MP override splits with generation awareness", () => {
+  // allowNonMpOverrides: false isolates these tests from the missing-leader
+  // fallback (covered separately above) so the split-percentage arithmetic
+  // stays simple — these are about who an MP's split goes to, not about
+  // missing-leader money.
   it("applies a splitType: MP_2G rule only to the second MP in the chain, not the first", async () => {
     const config = baseConfig({
-      rateTable: [FIBER_1GIG_ROW],
+      rateTable: [{ ...FIBER_1GIG_ROW, allowNonMpOverrides: false }],
       overrideSplits: [{ managingPartnerExternalId: "MP2", recipientExternalId: "R1", percent: 50, splitType: "MP_2G" }],
     });
     const engine = buildEngineFromConfig(config);
@@ -230,7 +296,7 @@ describe("buildEngineFromConfig — MP override splits with generation awareness
 
   it("normalizes split percentages that sum over 100% instead of overpaying", async () => {
     const config = baseConfig({
-      rateTable: [FIBER_1GIG_ROW],
+      rateTable: [{ ...FIBER_1GIG_ROW, allowNonMpOverrides: false }],
       overrideSplits: [
         { managingPartnerExternalId: "MP1", recipientExternalId: "R1", percent: 70 },
         { managingPartnerExternalId: "MP1", recipientExternalId: "R2", percent: 70 },
