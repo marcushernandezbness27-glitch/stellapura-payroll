@@ -1,5 +1,6 @@
 // CRM-source integration (stands in for SaraPlus). Swappable behind one interface
 // so wiring the real API later is a binding change, not a rewrite.
+import type { AgentRole } from "../engine/types";
 
 export interface SaleRecord {
   externalSaleId: string;
@@ -19,7 +20,7 @@ export interface CRMAgentRecord {
   externalAgentId: string;
   name: string;
   email: string;
-  role: "managing_partner" | "senior_associate" | "jr_associate" | "trainee";
+  role: AgentRole;
 }
 
 export interface CRMSourceClient {

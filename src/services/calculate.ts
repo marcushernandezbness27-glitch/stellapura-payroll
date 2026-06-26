@@ -26,10 +26,15 @@ export async function calculatePayroll(env: Env, payrollId: number, engineVersio
 
     await broadcastLiveLog(env, payrollId, { level: "info", message: "Loading agent roster..." });
     const agents = await listActiveAgents(env);
+    // Resolve leader_id (internal D1 id) to the leader's external_agent_id
+    // here, once, so the engine can walk the leadership chain without ever
+    // touching internal ids.
+    const externalIdById = new Map(agents.map((a) => [a.id, a.external_agent_id]));
     const agentRoster = agents.map((a) => ({
       externalAgentId: a.external_agent_id,
       role: a.role,
       holdbackPriorCents: a.holdback_cents,
+      leaderExternalAgentId: a.leader_id ? externalIdById.get(a.leader_id) : undefined,
     }));
     await broadcastLiveLog(env, payrollId, { level: "info", message: `Loaded ${agentRoster.length} active agents` });
 

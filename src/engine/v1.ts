@@ -7,6 +7,7 @@ import type { AgentRole, CommissionEngine, EngineInput, EngineOutput, AgentCommi
 const ROLE_RATE: Record<AgentRole, number> = {
   managing_partner: 0.10,
   senior_associate: 0.20,
+  associate: 0.18,
   jr_associate: 0.15,
   trainee: 0.10,
 };

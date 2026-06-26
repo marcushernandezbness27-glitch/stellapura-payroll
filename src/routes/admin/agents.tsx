@@ -9,7 +9,7 @@ const agents = new Hono<{ Bindings: Env; Variables: { adminEmail: string } }>();
 
 agents.use("*", requireAdmin);
 
-const ROLE_OPTIONS: AgentRole[] = ["trainee", "jr_associate", "senior_associate", "managing_partner"];
+const ROLE_OPTIONS: AgentRole[] = ["trainee", "jr_associate", "associate", "senior_associate", "managing_partner"];
 
 agents.get("/", async (c) => {
   const all = await listAllAgents(c.env);

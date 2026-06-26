@@ -4,12 +4,16 @@
 
 import type { SaleRecord } from "../integrations/crm-source";
 
-export type AgentRole = "managing_partner" | "senior_associate" | "jr_associate" | "trainee";
+export type AgentRole = "managing_partner" | "senior_associate" | "associate" | "jr_associate" | "trainee";
 
 export interface AgentRosterEntry {
   externalAgentId: string;
   role: AgentRole;
   holdbackPriorCents: number;
+  // Resolved from agents.leader_id by calculate.ts — lets the engine walk
+  // the leadership chain (seller -> leader -> leader's leader -> ...)
+  // without needing internal D1 ids.
+  leaderExternalAgentId?: string;
 }
 
 export interface EngineInput {

@@ -1,0 +1,191 @@
+{
+  "version": "v2-real-rate-table",
+  "_comment": "Translated verbatim from the real COMMISSIONS dict in v189_engine_new.py (dollars -> cents). holdbackRatePercent is carried over from the placeholder engine's value (10%) since the real per-percent holdback rate wasn't located in the portion of the file read for this port -- confirm before activating. defaultRatesByRole is all zero because the real engine has no fraction-of-amount fallback at all; an unmatched category/item should simply pay nothing rather than guessing.",
+  "holdbackRatePercent": 10,
+  "defaultRatesByRole": {
+    "managing_partner": 0,
+    "senior_associate": 0,
+    "associate": 0,
+    "jr_associate": 0,
+    "trainee": 0
+  },
+  "rateTable": [
+    {
+      "category": "Wireless",
+      "item": "Installment Plan Gross Add",
+      "managingPartner": 11500,
+      "mpOverride": 4000,
+      "jrAssociate": 7500,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Wireless",
+      "item": "Wireless Upgrade",
+      "managingPartner": 3000,
+      "mpOverride": 1000,
+      "jrAssociate": 2000,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Wireless",
+      "item": "Installment Plan Next Up",
+      "managingPartner": 1000,
+      "mpOverride": 500,
+      "jrAssociate": 500,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Wireless",
+      "item": "Installment Plan Unlimited Extra",
+      "managingPartner": 1000,
+      "mpOverride": 500,
+      "jrAssociate": 500,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Wireless",
+      "item": "Installment Plan Unlimited Elite",
+      "managingPartner": 1000,
+      "mpOverride": 500,
+      "jrAssociate": 500,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Wireless",
+      "item": "Bring Your Own Device",
+      "managingPartner": 7000,
+      "mpOverride": 2000,
+      "jrAssociate": 5000,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Wireless",
+      "item": "Tablets and Wearables",
+      "managingPartner": 1500,
+      "mpOverride": 500,
+      "jrAssociate": 1000,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Fiber Internet",
+      "item": "1 Gig",
+      "managingPartner": 30000,
+      "mpOverride": 10000,
+      "mp2": 2500,
+      "mp3": 1000,
+      "mp4": 500,
+      "seniorAssociate": 20000,
+      "seniorAssociateOverride": 1500,
+      "associate": 17000,
+      "associateOverride": 1500,
+      "jrAssociate": 15000,
+      "jrAssociateOverride": 1500,
+      "allowNonMpOverrides": true
+    },
+    {
+      "category": "Fiber Internet",
+      "item": "500Mbps",
+      "managingPartner": 24000,
+      "mpOverride": 8000,
+      "mp2": 2000,
+      "mp3": 1000,
+      "mp4": 500,
+      "seniorAssociate": 16000,
+      "seniorAssociateOverride": 1000,
+      "associate": 14000,
+      "associateOverride": 1000,
+      "jrAssociate": 12000,
+      "jrAssociateOverride": 1000,
+      "allowNonMpOverrides": true
+    },
+    {
+      "category": "Fiber Internet",
+      "item": "300Mbps",
+      "managingPartner": 22000,
+      "mpOverride": 8000,
+      "mp2": 2000,
+      "mp3": 1000,
+      "mp4": 500,
+      "seniorAssociate": 14000,
+      "seniorAssociateOverride": 1000,
+      "associate": 12000,
+      "associateOverride": 1000,
+      "jrAssociate": 10000,
+      "jrAssociateOverride": 1000,
+      "allowNonMpOverrides": true
+    },
+    {
+      "category": "Copper Internet",
+      "item": "100Mbps",
+      "managingPartner": 10000,
+      "mpOverride": 5000,
+      "jrAssociate": 5000,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Copper Internet",
+      "item": "50-75Mbps",
+      "managingPartner": 10000,
+      "mpOverride": 5000,
+      "jrAssociate": 5000,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Copper Internet",
+      "item": "<50 Mbps",
+      "managingPartner": 8000,
+      "mpOverride": 4000,
+      "jrAssociate": 4000,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Air",
+      "item": "AT&T Air",
+      "managingPartner": 10000,
+      "mpOverride": 5000,
+      "jrAssociate": 5000,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Migration",
+      "item": "1 GIG +",
+      "managingPartner": 8000,
+      "mpOverride": 4000,
+      "jrAssociate": 4000,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Migration",
+      "item": "500 Mbps",
+      "managingPartner": 5000,
+      "mpOverride": 2500,
+      "jrAssociate": 2500,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "Migration",
+      "item": "300 < Mbps",
+      "managingPartner": 4000,
+      "mpOverride": 2000,
+      "jrAssociate": 2000,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "TV",
+      "item": "DirecTV Satellite low credit risk",
+      "managingPartner": 10000,
+      "mpOverride": 2000,
+      "jrAssociate": 8000,
+      "allowNonMpOverrides": false
+    },
+    {
+      "category": "TV",
+      "item": "DirecTV Internet low credit risk",
+      "managingPartner": 12500,
+      "mpOverride": 2500,
+      "jrAssociate": 10000,
+      "allowNonMpOverrides": false
+    }
+  ],
+  "overrideSplits": []
+}
